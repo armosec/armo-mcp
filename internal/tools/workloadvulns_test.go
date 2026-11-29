@@ -284,6 +284,9 @@ func TestQueryWorkloadVulnerabilitiesSummarizesByDefault(t *testing.T) {
 	if len(top) != workloadVulnsTopCVEs || top[0]["name"] != "CVE-1" || top[1]["name"] != "CVE-2" {
 		t.Errorf("top = %v", top)
 	}
+	if _, short := row["top_cves_note"]; short {
+		t.Errorf("a full top list needs no note: %v", row)
+	}
 	if _, repeated := top[0]["workload"]; repeated {
 		t.Errorf("a top CVE should not repeat the workload columns: %v", top[0])
 	}
@@ -316,5 +319,29 @@ func TestQueryWorkloadVulnerabilitiesAllCVEsFitsTheBudget(t *testing.T) {
 	// page_size counts workloads in this tool: the advice must not offer one in rows.
 	if !strings.Contains(out.Note, "size limit") || !strings.Contains(out.Note, "set workload") || strings.Contains(out.Note, "or less") {
 		t.Errorf("note = %q", out.Note)
+	}
+}
+
+// One CVE in many packages fills the findings a summary reads: the row says
+// that top_cves is short, so "1 listed" is not read as "1 matches".
+func TestQueryWorkloadVulnerabilitiesFlagsAShortTopList(t *testing.T) {
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/workload/list") {
+			_, _ = io.WriteString(w, `{"response":[{"cluster":"c","namespace":"n","kind":"deployment","name":"web",
+				"severityStats":{"Critical":["CVE-1","CVE-2","CVE-3","CVE-4","CVE-5","CVE-6"]}}],"total":{"value":1}}`)
+			return
+		}
+		rows := strings.TrimSuffix(strings.Repeat(`{"name":"CVE-1","severity":"Critical"},`, workloadVulnsTopFindings), ",")
+		_, _ = io.WriteString(w, `{"response":[`+rows+`],"total":{"value":90}}`)
+	})
+	defer closeFn()
+	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryWorkloadVulnInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := out.Items[0]
+	note, _ := row["top_cves_note"].(string)
+	if len(row["top_cves"].([]map[string]any)) != 1 || !strings.Contains(note, "more CVEs match") {
+		t.Errorf("row = %+v", row)
 	}
 }

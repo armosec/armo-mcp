@@ -18,7 +18,7 @@ One tool result is at most 60 KB of JSON. The limit is applied in one place,
 | Case | What the caller gets |
 |---|---|
 | The result fits | The result, unchanged. |
-| The result is over the limit | The first items that fit, in order. `count` is the number returned. The `note` says how many items of the page were returned and how to get the rest: a smaller `page_size`, fewer `fields`, or more filters. `total` and `page_size` stay as requested. |
+| The result is over the limit | The first items that fit, in order. `count` is the number returned. The `note` says how many items of the page were returned and how to get the rest: a smaller `page_size`, fewer `fields`, or more filters. On a page after the first it also names the first missing item of the full result, because a smaller `page_size` moves the page borders and the same page number would repeat items. `total` and `page_size` stay as requested. |
 | The first item alone is over the limit | An error that says to ask for specific fields. An empty page would read as "nothing found". |
 
 Items are dropped whole, never cut in the middle. A cut result is cached like any other.
@@ -38,7 +38,7 @@ By default the tool returns one row per workload:
 | `cluster`, `namespace`, `kind`, `workload` | The workload. | The workload list row. |
 | `cves_by_severity` | Distinct CVEs of the workload per severity. Not affected by the CVE filters. | `severityStats` on the workload list row: the backend's own count, so it is exact however many CVEs there are. |
 | `matching_findings` | How many findings match the CVE filters (`severity`, `cve`, `in_use`, `exploitable`). A finding is one CVE in one package, so a CVE in three packages is three findings. | The total of the per-workload vulnerability query. |
-| `top_cves` | The 5 worst distinct CVEs that match the filters, by severity and then EPSS. | The first 30 findings of that query, sorted worst first. |
+| `top_cves` | The 5 worst distinct CVEs that match the filters, by severity and then EPSS. | The first 30 findings of that query, sorted worst first. When the same CVEs repeat in many packages, those 30 can hold fewer than 5 CVEs although more match; the row then has a `top_cves_note` that says so. |
 
 `all_cves: true`, or any `fields`, returns one row per workload and CVE instead, worst
 first, read from up to 100 findings per workload. That is the large shape, so the size

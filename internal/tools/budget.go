@@ -52,7 +52,13 @@ func fitBudgetAdvising(out QueryResult, max int, advice string) (QueryResult, er
 		return out, nil
 	}
 	if advice == "" {
-		advice = fmt.Sprintf("call again with page_size %d or less, ask for fewer fields, or add filters", keep)
+		advice = fmt.Sprintf("call again with page_size %d or less and keep paging, ask for fewer fields, or add filters", keep)
+		if out.Page > 1 && out.PageSize > 0 {
+			// A smaller page_size moves the page borders, so the same page number
+			// would return items the caller already has.
+			next := (out.Page-1)*out.PageSize + keep + 1
+			advice = fmt.Sprintf("use a page_size of %d or less and the page that holds item %d of the full result, the first one missing (page = item number divided by page_size, rounded up; the page number changes with page_size), ask for fewer fields, or add filters", keep, next)
+		}
 	}
 	note := fmt.Sprintf("response cut to the %d KB size limit: only the first %d of the %d items on this page are returned. To get the rest, %s",
 		max/1024, keep, len(out.Items), advice)

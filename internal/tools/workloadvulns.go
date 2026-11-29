@@ -144,7 +144,7 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 			items = append(items, rows...)
 			continue
 		}
-		items = append(items, workloadSummary(workloads[i], matching[i], rows))
+		items = append(items, workloadSummary(workloads[i], matching[i], rows, truncated[i]))
 	}
 	res := QueryResult{Total: wlResp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}
 	if allRows {
@@ -276,7 +276,11 @@ func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in Query
 // workloadSummary is the default row: one per workload. cves_by_severity is the
 // backend's own count of the workload's distinct CVEs and ignores the CVE
 // filters; matching_findings and top_cves follow them.
-func workloadSummary(w workloadRef, matching int, rows []map[string]any) map[string]any {
+//
+// top_cves is read from the worst findings only. When one CVE fills them (the
+// same CVE in many packages), fewer than the promised number of CVEs come out
+// although more match; partial says so, on the row.
+func workloadSummary(w workloadRef, matching int, rows []map[string]any, partial bool) map[string]any {
 	counts := map[string]int{}
 	for sev, ids := range w.SeverityStats {
 		if len(ids) > 0 {
@@ -299,10 +303,14 @@ func workloadSummary(w workloadRef, matching int, rows []map[string]any) map[str
 		}
 		top = append(top, cve)
 	}
-	return map[string]any{
+	row := map[string]any{
 		"cluster": w.Cluster, "namespace": w.Namespace, "kind": w.Kind, "workload": w.Name,
 		"cves_by_severity": counts, "matching_findings": matching, "top_cves": top,
 	}
+	if partial && len(top) < workloadVulnsTopCVEs {
+		row["top_cves_note"] = fmt.Sprintf("read from the %d worst findings only, where the same CVEs repeat in several packages: more CVEs match than are listed. Set all_cves with this workload for the rest", workloadVulnsTopFindings)
+	}
+	return row
 }
 
 func workloadSummaryNote(workloads, empty int) string {

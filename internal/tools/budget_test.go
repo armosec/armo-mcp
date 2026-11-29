@@ -41,7 +41,7 @@ func TestFitBudgetDropsTrailingItems(t *testing.T) {
 	if out.Total != 500 || out.PageSize != 100 {
 		t.Errorf("total and page size must stay: %+v", out)
 	}
-	for _, want := range []string{"first 9 of the 100 items", "page_size 9 or less", "10 KB", "earlier note"} {
+	for _, want := range []string{"first 9 of the 100 items", "page_size 9 or less and keep paging", "10 KB", "earlier note"} {
 		if !strings.Contains(out.Note, want) {
 			t.Errorf("note %q does not mention %q", out.Note, want)
 		}
@@ -69,5 +69,19 @@ func TestCallAppliesTheBudget(t *testing.T) {
 	}
 	if out.Count != 1 || !strings.Contains(out.Note, "first 1 of the 2 items") {
 		t.Errorf("out = %+v", out)
+	}
+}
+
+// On a later page a smaller page_size moves the page borders: the note must
+// name the first missing item, not suggest the same page number.
+func TestFitBudgetNamesTheFirstMissingItemOnALaterPage(t *testing.T) {
+	in := QueryResult{Total: 500, Page: 3, PageSize: 100, Count: 100, Items: budgetItems(100, 1000)}
+	out, err := fitBudget(in, 10*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Page 3 of 100 starts at item 201; 9 fit, so 210 is the first one missing.
+	if out.Count != 9 || !strings.Contains(out.Note, "item 210 of the full result") || strings.Contains(out.Note, "keep paging") {
+		t.Errorf("count %d, note %q", out.Count, out.Note)
 	}
 }

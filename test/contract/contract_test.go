@@ -441,6 +441,36 @@ func TestWorkloadRowsCarryCVEsPerSeverity(t *testing.T) {
 		}
 	}
 
+	// cves_by_severity is documented as not affected by the cve filter: the row of
+	// the same workload must list the same CVEs when the list is filtered by one.
+	distinct := func(stats map[string][]string) (n int, one string) {
+		for _, ids := range stats {
+			n += len(ids)
+			if len(ids) > 0 {
+				one = ids[0]
+			}
+		}
+		return n, one
+	}
+	all, cve := distinct(row.SeverityStats)
+	if cve != "" {
+		byCVE, err := e.list(armo.ListRequest{Path: "/vulnerability_v2/workload/list", InnerFilters: []map[string]any{
+			{"cluster": row.Cluster, "namespace": row.Namespace, "workload": row.Name, "cveName": cve}}})
+		if err != nil {
+			t.Fatalf("workload list with a CVE filter: %v", err)
+		}
+		if len(byCVE.Items) == 0 {
+			t.Fatal("the workload is missing from its own CVE's workload list")
+		}
+		var filtered struct {
+			SeverityStats map[string][]string `json:"severityStats"`
+		}
+		_ = json.Unmarshal(byCVE.Items[0], &filtered)
+		if got, _ := distinct(filtered.SeverityStats); got != all {
+			t.Errorf("severityStats lists %d CVEs with a CVE filter and %d without: the row follows the filter", got, all)
+		}
+	}
+
 	vulns, err := e.list(armo.ListRequest{
 		Path: "/vulnerability_v2/vulnerability/list", PageSize: 30,
 		InnerFilters: []map[string]any{{"cluster": row.Cluster, "namespace": row.Namespace, "workload": row.Name}},
