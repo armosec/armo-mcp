@@ -46,6 +46,12 @@ func TestEnumNormalizeRejectsUnknown(t *testing.T) {
 			t.Errorf("error %q does not mention %q", err, want)
 		}
 	}
+	// Only separators is not "no filter".
+	for _, in := range []string{",", " , ,"} {
+		if _, err := VulnSeverity.Normalize(in); err == nil {
+			t.Errorf("Normalize(%q): want an error", in)
+		}
+	}
 	// A value valid for one endpoint is not valid for another.
 	if _, err := IncidentSeverity.Normalize("Negligible"); err == nil {
 		t.Error("Negligible is not an incident severity")

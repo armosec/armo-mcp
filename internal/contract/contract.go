@@ -38,8 +38,8 @@ var (
 
 // Normalize returns in rewritten to the backend's exact text. Matching ignores
 // case and surrounding space. A comma separates several values, which the
-// backend ORs. Empty input stays empty. A value outside the set is an error
-// that names the valid values.
+// backend ORs. Empty input stays empty. A value outside the set, or input made
+// only of commas, is an error that names the valid values.
 func (e Enum) Normalize(in string) (string, error) {
 	if strings.TrimSpace(in) == "" {
 		return "", nil
@@ -56,6 +56,10 @@ func (e Enum) Normalize(in string) (string, error) {
 			return "", fmt.Errorf("invalid %s %q: valid values are %s", e.Name, p, strings.Join(e.Values, ", "))
 		}
 		out = append(out, v)
+	}
+	if len(out) == 0 {
+		// Only separators, such as ",": not empty input, and sending no filter would return everything.
+		return "", fmt.Errorf("invalid %s %q: valid values are %s", e.Name, strings.TrimSpace(in), strings.Join(e.Values, ", "))
 	}
 	return strings.Join(out, ","), nil
 }

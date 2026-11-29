@@ -20,10 +20,10 @@ A tool never sends caller text to the backend as is.
 
 | Input | What the server does |
 |---|---|
-| Severity, provider (closed sets) | Accepts any letter case, sends the backend's exact text. Several values separated by commas match any of them. A value outside the set fails before any backend call, with the list of valid values. |
+| Severity, provider (closed sets) | Accepts any letter case, sends the backend's exact text. Several values separated by commas match any of them. A value outside the set, or a value made only of commas, fails before any backend call, with the list of valid values. |
 | CVE ID (`cve`) | A `CVE-...` ID is sent upper case. Other IDs are sent as given. |
 | Workload kind (`kind`) on the CVE tools | Sent lower case. |
-| `fields` | If none of the requested fields exists on any returned record, the call fails and lists the fields the records have. If only some are missing, the rows are returned with a `note` naming them. A page with no rows is not checked. |
+| `fields` | If none of the requested fields exists on any returned record, the call fails and lists the fields the records have. If only some are missing, the rows are returned with a `note` naming them. A page with no rows is not checked. `query_workload_vulnerabilities` applies the same rule across all workloads of the page: a field is missing only when no finding of any workload has it. |
 | Names (cluster, namespace, workload, framework) | Sent as given: they must match exactly, including letter case. |
 
 The valid values per tool:

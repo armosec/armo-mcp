@@ -84,6 +84,7 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 	}
 	perWorkload := make([][]map[string]any, len(workloads))
 	truncated := make([]bool, len(workloads))
+	checks := make([]fieldCheck, len(workloads))
 	errs := make([]error, len(workloads))
 	sem := make(chan struct{}, workloadVulnsConcurrency)
 	var wg sync.WaitGroup
@@ -93,7 +94,7 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			perWorkload[i], truncated[i], errs[i] = s.workloadCVEs(ctx, ident, in, w, fields)
+			perWorkload[i], truncated[i], checks[i], errs[i] = s.workloadCVEs(ctx, ident, in, w, fields)
 		}(i, w)
 	}
 	wg.Wait()
@@ -101,6 +102,10 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 		if e != nil {
 			return QueryResult{}, e
 		}
+	}
+	fieldNote, err := missingFields(in.Fields, checks)
+	if err != nil {
+		return QueryResult{}, err
 	}
 
 	items := []map[string]any{}
@@ -116,28 +121,94 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 	}
 	res := QueryResult{Total: wlResp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}
 	res.Note = workloadVulnNote(len(workloads), empty, cut)
+	if fieldNote != "" {
+		res.Note += "; " + fieldNote
+	}
 	return res, nil
 }
 
+// fieldCheck is what one workload's findings say about the caller's fields.
+type fieldCheck struct {
+	// checked is false when the workload had no findings, which says nothing about field names.
+	checked   bool
+	unknown   []string
+	available []string
+}
+
+// missingFields applies the rule of project across the fan-out: a requested
+// field counts as missing only when no finding of any workload on the page has
+// it. All missing is an error, some missing is a note.
+func missingFields(requested []string, checks []fieldCheck) (string, error) {
+	if len(requested) == 0 {
+		return "", nil
+	}
+	missing := map[string]bool{}
+	for _, f := range requested {
+		missing[f] = true
+	}
+	var available []string
+	any := false
+	for _, c := range checks {
+		if !c.checked {
+			continue
+		}
+		any = true
+		if available == nil {
+			available = c.available
+		}
+		absent := map[string]bool{}
+		for _, f := range c.unknown {
+			absent[f] = true
+		}
+		for f := range missing {
+			if !absent[f] {
+				delete(missing, f)
+			}
+		}
+	}
+	if !any || len(missing) == 0 {
+		return "", nil
+	}
+	var names []string
+	for _, f := range requested {
+		if missing[f] {
+			names = append(names, f)
+		}
+	}
+	msg := fmt.Sprintf("fields not present on any returned record: %s; top-level fields these records have: %s (use dotted paths for nested fields)",
+		strings.Join(names, ", "), strings.Join(available, ", "))
+	if len(names) == len(requested) {
+		return "", fmt.Errorf("%s", msg)
+	}
+	return msg, nil
+}
+
 // workloadCVEs returns the matching CVEs of one workload, one row per CVE, and whether more existed than were kept.
-func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput, w workloadRef, fields []string) ([]map[string]any, bool, error) {
+func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput, w workloadRef, fields []string) ([]map[string]any, bool, fieldCheck, error) {
+	var check fieldCheck
 	f, err := vulnFilter(QueryVulnInput{
 		Cluster: w.Cluster, Namespace: w.Namespace, Workload: w.Name, Kind: w.Kind,
 		Severity: in.Severity, CVE: in.CVE, InUse: in.InUse, Exploitable: in.Exploitable,
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, false, check, err
 	}
 	resp, err := s.Client.List(ctx, ident, armo.ListRequest{
 		Path: "/vulnerability_v2/vulnerability/list", PageNum: 0, PageSize: workloadVulnsMaxPerWorkload,
 		InnerFilters: []map[string]any{f},
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("workload %s/%s: %w", w.Namespace, w.Name, err)
+		return nil, false, check, fmt.Errorf("workload %s/%s: %w", w.Namespace, w.Name, err)
+	}
+	if len(in.Fields) > 0 && len(resp.Items) > 0 {
+		check.checked = true
+		if check.unknown, check.available, err = shape.Unknown(resp.Items, in.Fields); err != nil {
+			return nil, false, check, err
+		}
 	}
 	items, err := shape.Project(resp.Items, fields)
 	if err != nil {
-		return nil, false, err
+		return nil, false, check, err
 	}
 	rows := make([]map[string]any, 0, len(items))
 	seen := map[any]bool{}
@@ -155,7 +226,7 @@ func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in Query
 		}
 		rows = append(rows, row)
 	}
-	return rows, resp.Total > len(resp.Items), nil
+	return rows, resp.Total > len(resp.Items), check, nil
 }
 
 func workloadFilter(in QueryWorkloadVulnInput) map[string]any {
