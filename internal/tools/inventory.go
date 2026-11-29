@@ -25,11 +25,11 @@ func (s *Server) listInventory(ctx context.Context, ident armo.Identity, in List
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, err := shape.Project(resp.Items, effectiveFields(in.Fields, in.Full, inventorySummaryFields))
+	items, note, err := project(resp.Items, in.Fields, in.Full, inventorySummaryFields)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}, nil
+	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
 }
 
 func (s *Server) ListInventory(ctx context.Context, req *mcp.CallToolRequest, in ListInventoryInput) (*mcp.CallToolResult, QueryResult, error) {

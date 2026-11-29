@@ -8,13 +8,21 @@ import (
 
 const cheatsheetText = `# ARMO MCP field & enum cheatsheet
 
-## Severity values
-- query_vulnerabilities, query_incidents, query_risks: Capitalized (Critical, High, Medium, Low)
-- Cloud (query_cloud_posture): lowercase — critical, high, medium, low
+## Filter values
+- Enum filters (severity, provider) accept any letter case; the server rewrites them to the
+  exact text the backend matches. A value that is not valid fails with the list of valid values.
+- Several values: separate with commas, e.g. "critical,high" matches either.
+- query_vulnerabilities, query_workload_vulnerabilities severity: Critical, High, Medium, Low, Negligible, Unknown
+- query_incidents, query_risks severity: Critical, High, Medium, Low
+- query_cloud_posture severity: critical, high, medium, low, info, none
+- list_cloud_accounts provider: aws, azure, gcp
+- Names (cluster, namespace, workload, framework) must match exactly, including letter case.
 
 ## Selecting fields
 - Omit "fields" to get a compact summary projection (recommended, small).
 - Pass "fields" as dotted paths (e.g. "attributes.incidentStatus") to pick specific fields.
+- A field that no returned record has is reported: the call fails when none of the requested
+  fields exist, and otherwise the result carries a "note" naming the missing ones.
 - Pass "full": true only when you truly need every field (large responses).
 
 ## Paging
@@ -31,8 +39,8 @@ const cheatsheetText = `# ARMO MCP field & enum cheatsheet
 - list_inventory: no filter (paging + fields)
 - list_repositories: no filter (paging + fields)
 - query_attack_chains: no filter (paging + fields)
-- list_cloud_accounts: filter "provider" (aws/azure/gcp, lowercase)
-- query_cloud_posture: filter "severity" (lowercase: critical/high/medium/low) and/or "framework"
+- list_cloud_accounts: filter "provider" (aws/azure/gcp)
+- query_cloud_posture: filter "severity" (critical/high/medium/low/info/none) and/or "framework"
 - query_cloud_compliance: no filter (paging + fields)
 - list_accounts: no parameters; lists the accounts the user can query, by name and customerGUID
 

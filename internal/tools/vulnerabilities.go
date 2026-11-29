@@ -2,9 +2,9 @@ package tools
 
 import (
 	"context"
-	"strings"
 
 	"github.com/armosec/armo-mcp/internal/armo"
+	"github.com/armosec/armo-mcp/internal/contract"
 	"github.com/armosec/armo-mcp/internal/shape"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -13,14 +13,14 @@ var vulnSummaryFields = []string{"name", "id", "severity", "severityScore", "exp
 
 type QueryVulnInput struct {
 	AccountInput
-	Severity string `json:"severity,omitempty" jsonschema:"filter by severity: Critical, High, Medium, or Low"`
+	Severity string `json:"severity,omitempty" jsonschema:"filter by severity: Critical, High, Medium, Low, Negligible or Unknown, in any letter case; a comma-separated list matches any of them"`
 	// Workload scope: with cluster/namespace/workload/kind set, the result is the CVEs of those workloads.
 	// Combine with list_inventory to build a workload x CVE list one workload at a time.
 	Cluster     string   `json:"cluster,omitempty" jsonschema:"only CVEs found in this cluster (exact name)"`
 	Namespace   string   `json:"namespace,omitempty" jsonschema:"only CVEs found in workloads of this namespace"`
 	Workload    string   `json:"workload,omitempty" jsonschema:"only CVEs found in the workload with this name"`
-	Kind        string   `json:"kind,omitempty" jsonschema:"only CVEs found in workloads of this kind, for example deployment or Deployment"`
-	CVE         string   `json:"cve,omitempty" jsonschema:"only this CVE, for example CVE-2024-1234"`
+	Kind        string   `json:"kind,omitempty" jsonschema:"only CVEs found in workloads of this kind, for example deployment, in any letter case"`
+	CVE         string   `json:"cve,omitempty" jsonschema:"only this CVE, for example CVE-2024-1234, in any letter case"`
 	InUse       *bool    `json:"in_use,omitempty" jsonschema:"true: only CVEs whose package is loaded at runtime in some workload of the account; false: only the rest. Account-wide, not per-workload: with a workload filter set, a CVE still counts as in use when another workload loads the same package version"`
 	Exploitable *bool    `json:"exploitable,omitempty" jsonschema:"true: only CVEs that are known exploited (CISA KEV) or highly likely to be (EPSS 0.10 or more); false: only the rest"`
 	Page        int      `json:"page,omitempty" jsonschema:"1-based page number (default 1)"`
@@ -33,33 +33,42 @@ func (s *Server) queryVulnerabilities(ctx context.Context, ident armo.Identity, 
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, s.Cfg.DefaultPageSize, s.Cfg.MaxPageSize)
 
 	req := armo.ListRequest{Path: "/vulnerability_v2/vulnerability/list", PageNum: pageNum, PageSize: pageSize}
-	if f := vulnFilter(in); len(f) > 0 {
+	f, err := vulnFilter(in)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	if len(f) > 0 {
 		req.InnerFilters = []map[string]any{f}
 	}
 	resp, err := s.Client.List(ctx, ident, req)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, err := shape.Project(resp.Items, effectiveFields(in.Fields, in.Full, vulnSummaryFields))
+	items, note, err := project(resp.Items, in.Fields, in.Full, vulnSummaryFields)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}, nil
+	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
 }
 
 // vulnFilter builds one innerFilters entry; the backend ANDs the keys of an entry.
+// The backend matches every value exactly and case-sensitively, so enum values go
+// through internal/contract; an unknown severity is an error, not an empty result.
 // isRelevant takes Yes/No. exploitable takes the UI's labels: a comma means OR, and
 // any other value (including Yes) matches everything.
-func vulnFilter(in QueryVulnInput) map[string]any {
+func vulnFilter(in QueryVulnInput) (map[string]any, error) {
+	severity, err := contract.VulnSeverity.Normalize(in.Severity)
+	if err != nil {
+		return nil, err
+	}
 	f := map[string]any{}
 	for k, v := range map[string]string{
-		"severity":  in.Severity,
+		"severity":  severity,
 		"cluster":   in.Cluster,
 		"namespace": in.Namespace,
 		"workload":  in.Workload,
-		// The backend stores kinds lowercase and matches them case-sensitively.
-		"kind": strings.ToLower(in.Kind),
-		"name": in.CVE,
+		"kind":      contract.VulnWorkloadKind(in.Kind),
+		"name":      contract.VulnName(in.CVE),
 	} {
 		if v != "" {
 			f[k] = v
@@ -71,7 +80,7 @@ func vulnFilter(in QueryVulnInput) map[string]any {
 	if in.Exploitable != nil {
 		f["exploitable"] = exploitableFilter(*in.Exploitable)
 	}
-	return f
+	return f, nil
 }
 
 func exploitableFilter(b bool) string {

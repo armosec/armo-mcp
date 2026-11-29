@@ -2,6 +2,7 @@ package shape
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 )
 
@@ -62,4 +63,51 @@ func copyPath(src, dst map[string]any, segs []string) {
 		dst[key] = nested
 	}
 	copyPath(child, nested, segs[1:])
+}
+
+// Unknown reports which of the dotted field paths exist on none of the items,
+// and the top-level field names the items do have, sorted. With no items it
+// reports nothing: there is no evidence either way.
+func Unknown(items []json.RawMessage, fields []string) (unknown, available []string, err error) {
+	if len(items) == 0 || len(fields) == 0 {
+		return nil, nil, nil
+	}
+	found := make([]bool, len(fields))
+	keys := map[string]bool{}
+	for _, raw := range items {
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, nil, err
+		}
+		for k := range m {
+			keys[k] = true
+		}
+		for i, f := range fields {
+			if !found[i] && hasPath(m, strings.Split(f, ".")) {
+				found[i] = true
+			}
+		}
+	}
+	for i, f := range fields {
+		if !found[i] {
+			unknown = append(unknown, f)
+		}
+	}
+	for k := range keys {
+		available = append(available, k)
+	}
+	sort.Strings(available)
+	return unknown, available, nil
+}
+
+func hasPath(m map[string]any, segs []string) bool {
+	val, ok := m[segs[0]]
+	if !ok {
+		return false
+	}
+	if len(segs) == 1 {
+		return true
+	}
+	child, ok := val.(map[string]any)
+	return ok && hasPath(child, segs[1:])
 }

@@ -6,18 +6,19 @@ import (
 	"strings"
 
 	"github.com/armosec/armo-mcp/internal/armo"
+	"github.com/armosec/armo-mcp/internal/contract"
 	"github.com/armosec/armo-mcp/internal/shape"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Field names verified against live cadashboardbe /cloudposture/controls (2026-07-22).
-// NOTE: cloud control severity is LOWERCASE (critical/high/medium/low); the backend
-// returns HTTP 500 on capitalized values, so we lowercase before sending.
+// NOTE: cloud control severity is LOWERCASE (critical/high/medium/low/info/none); the backend
+// returns HTTP 500 on capitalized values, so contract.CloudSeverity rewrites it before sending.
 var cloudPostureSummaryFields = []string{"cloudControlName", "cloudControlID", "frameworkName", "severity", "status", "complianceScore", "affectedResourcesCount", "failedResourcesCount", "section"}
 
 type QueryCloudPostureInput struct {
 	AccountInput
-	Severity   string   `json:"severity,omitempty" jsonschema:"filter by severity: critical, high, medium, or low (lowercase)"`
+	Severity   string   `json:"severity,omitempty" jsonschema:"filter by severity: critical, high, medium, low, info or none, in any letter case; a comma-separated list matches any of them"`
 	Framework  string   `json:"framework,omitempty" jsonschema:"filter by cloud compliance framework name (e.g. cis_1.4)"`
 	ReportGUID string   `json:"report_guid,omitempty" jsonschema:"advanced: scan report GUID(s) to scope the controls to, comma-separated (from a cloud account's reportGUID). Omit to scope automatically to the latest scan of every cloud account."`
 	Page       int      `json:"page,omitempty" jsonschema:"1-based page number (default 1)"`
@@ -28,6 +29,12 @@ type QueryCloudPostureInput struct {
 
 func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in QueryCloudPostureInput) (QueryResult, error) {
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, s.Cfg.DefaultPageSize, s.Cfg.MaxPageSize)
+
+	// Checked before the account lookup below, so a bad value costs no backend call.
+	severity, err := contract.CloudSeverity.Normalize(in.Severity)
+	if err != nil {
+		return QueryResult{}, err
+	}
 
 	// Cloud control summaries are stored per scan report. Filtering by reportGUID
 	// is the only scope the backend can serve efficiently — an unfiltered query
@@ -53,8 +60,8 @@ func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in 
 
 	req := armo.ListRequest{Path: "/cloudposture/controls", PageNum: pageNum, PageSize: pageSize}
 	f := map[string]any{"reportGUID": reportScope}
-	if in.Severity != "" {
-		f["severity"] = strings.ToLower(in.Severity)
+	if severity != "" {
+		f["severity"] = severity
 	}
 	if in.Framework != "" {
 		f["frameworkName"] = in.Framework
@@ -64,11 +71,11 @@ func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, err := shape.Project(resp.Items, effectiveFields(in.Fields, in.Full, cloudPostureSummaryFields))
+	items, note, err := project(resp.Items, in.Fields, in.Full, cloudPostureSummaryFields)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}, nil
+	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
 }
 
 // latestCloudReportGUIDs returns the current scan report GUID of every cloud

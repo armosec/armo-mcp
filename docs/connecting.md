@@ -183,6 +183,12 @@ All the data tools support paging and field selection, so your assistant can req
 narrow slice instead of pulling everything. Each result names the account it came from,
 by name and GUID.
 
+Severity and provider filters accept any letter case (`critical`, `Critical`) and several
+values separated by commas (`critical,high`). A value that is not valid is rejected with
+the list of valid values, and so is a field selection that names no existing field, so the
+assistant gets an error it can correct instead of an empty result. Names (cluster,
+namespace, workload, framework) must match exactly, including letter case.
+
 ## How access works
 
 **You sign in as yourself.** The connection carries your identity and your role, not a

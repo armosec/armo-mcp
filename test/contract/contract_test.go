@@ -1,0 +1,313 @@
+//go:build contracttest
+
+// Package contract checks internal/contract against a live ARMO backend.
+//
+// internal/contract is the MCP's table of the exact text the backend matches.
+// The backend does not reject a value it does not know: it answers 200 with
+// zero rows. So if the backend ever changes a value or its casing, every tool
+// that filters on it starts to return "nothing found", silently. These tests
+// are how that drift gets noticed.
+//
+// They call the backend directly with an access key, read-only. Build-tagged
+// (`contracttest`) so they never run in the unit `go test ./...` path. Run with:
+//
+//	make contract-test
+//
+// after exporting ARMOMCP_CONTRACT_BASE_URL / _GUID / _KEY. The account needs
+// data: a check that finds no rows to work with skips, it does not pass.
+package contract
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/armosec/armo-mcp/internal/armo"
+	"github.com/armosec/armo-mcp/internal/contract"
+)
+
+type env struct {
+	baseURL string
+	ident   armo.Identity
+}
+
+func loadEnv(t *testing.T) env {
+	t.Helper()
+	e := env{
+		baseURL: os.Getenv("ARMOMCP_CONTRACT_BASE_URL"),
+		ident: armo.Identity{
+			CustomerGUID: os.Getenv("ARMOMCP_CONTRACT_GUID"),
+			APIKey:       os.Getenv("ARMOMCP_CONTRACT_KEY"),
+		},
+	}
+	if e.baseURL == "" || e.ident.CustomerGUID == "" || e.ident.APIKey == "" {
+		t.Skip("contract test skipped: set ARMOMCP_CONTRACT_BASE_URL/_GUID/_KEY to run")
+	}
+	return e
+}
+
+// list sends one request on a client of its own: some checks expect the backend
+// to fail, and a shared client's circuit breaker would open on those.
+func (e env) list(req armo.ListRequest) (*armo.ListResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if req.PageSize == 0 {
+		req.PageSize = 1
+	}
+	return armo.New(e.baseURL, &http.Client{}).List(ctx, e.ident, req)
+}
+
+func (e env) total(t *testing.T, path string, filter map[string]any) int {
+	t.Helper()
+	req := armo.ListRequest{Path: path}
+	if len(filter) > 0 {
+		req.InnerFilters = []map[string]any{filter}
+	}
+	resp, err := e.list(req)
+	if err != nil {
+		t.Fatalf("%s %v: %v", path, filterKeys(filter), err)
+	}
+	return resp.Total
+}
+
+// filterKeys names a filter without its values, which can be account data.
+func filterKeys(f map[string]any) []string {
+	keys := make([]string, 0, len(f))
+	for k := range f {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+// otherCase returns v in a casing the backend does not use for it.
+func otherCase(v string) string {
+	if lower := strings.ToLower(v); lower != v {
+		return lower
+	}
+	return strings.ToUpper(v)
+}
+
+func merge(a, b map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+type enumCheck struct {
+	name  string
+	path  string
+	field string // backend filter name
+	enum  contract.Enum
+	// rowField is the field on a returned row that holds the value; empty skips the row check.
+	rowField string
+	// scope returns filters every request needs, or skips the test.
+	scope func(t *testing.T, e env) map[string]any
+	// wrongCaseMayFail is set where the backend answers a wrong-case value with an error instead of zero rows.
+	wrongCaseMayFail bool
+}
+
+var enumChecks = []enumCheck{
+	{name: "vulnerability severity", path: "/vulnerability_v2/vulnerability/list", field: "severity", enum: contract.VulnSeverity, rowField: "severity"},
+	{name: "incident severity", path: "/runtime/incidents", field: "incidentSeverity", enum: contract.IncidentSeverity, rowField: "incidentSeverity"},
+	{name: "risk severity", path: "/securityrisks/list", field: "severity", enum: contract.RiskSeverity, rowField: "severity"},
+	{name: "cloud account provider", path: "/cloudposture/accounts", field: "provider", enum: contract.CloudProvider, rowField: "provider"},
+	{name: "cloud control severity", path: "/cloudposture/controls", field: "severity", enum: contract.CloudSeverity, rowField: "severity", scope: cloudReportScope, wrongCaseMayFail: true},
+}
+
+// cloudReportScope scopes cloud controls to one account's latest report, as the
+// tool does: an unscoped query reads every historical report and times out.
+func cloudReportScope(t *testing.T, e env) map[string]any {
+	t.Helper()
+	resp, err := e.list(armo.ListRequest{Path: "/cloudposture/accounts", PageSize: 50})
+	if err != nil {
+		t.Fatalf("cloud accounts: %v", err)
+	}
+	for _, raw := range resp.Items {
+		var a struct {
+			ReportGUID string `json:"reportGUID"`
+		}
+		if json.Unmarshal(raw, &a) == nil && a.ReportGUID != "" {
+			return map[string]any{"reportGUID": a.ReportGUID}
+		}
+	}
+	t.Skip("no cloud account with a scan report in this account")
+	return nil
+}
+
+// TestEnumValues: every value in the table is accepted, the table still matches
+// the data, and a wrong-case value still matches nothing.
+func TestEnumValues(t *testing.T) {
+	e := loadEnv(t)
+	for _, c := range enumChecks {
+		t.Run(c.name, func(t *testing.T) {
+			var scope map[string]any
+			if c.scope != nil {
+				scope = c.scope(t, e)
+			}
+			all := e.total(t, c.path, scope)
+			if all == 0 {
+				t.Skipf("no rows on %s in this account", c.path)
+			}
+
+			matched := 0
+			for _, v := range c.enum.Values {
+				n := e.total(t, c.path, merge(scope, map[string]any{c.field: v}))
+				t.Logf("%s=%s: %d rows", c.field, v, n)
+				matched += n
+			}
+			if matched == 0 {
+				t.Errorf("%s has %d rows but no value of %v matches any: the backend's values have changed", c.path, all, c.enum.Values)
+			}
+
+			// A value on a row that the table lacks would be rejected by the MCP although the backend has it.
+			if c.rowField != "" {
+				resp, err := e.list(armo.ListRequest{Path: c.path, PageSize: 50, InnerFilters: scopeFilters(scope)})
+				if err != nil {
+					t.Fatalf("%s: %v", c.path, err)
+				}
+				for _, raw := range resp.Items {
+					var row map[string]any
+					if json.Unmarshal(raw, &row) != nil {
+						continue
+					}
+					got, ok := row[c.rowField].(string)
+					if !ok || got == "" {
+						continue
+					}
+					if !contains(c.enum.Values, got) {
+						t.Errorf("a row has %s=%q, which is not in the table %v", c.rowField, got, c.enum.Values)
+					}
+				}
+			}
+
+			// The reason the table exists. If this starts to match, the backend has become
+			// case-insensitive and the note in internal/contract is out of date (not harmful).
+			for _, v := range c.enum.Values {
+				if n := e.total(t, c.path, merge(scope, map[string]any{c.field: v})); n == 0 {
+					continue
+				}
+				wrong := otherCase(v)
+				req := armo.ListRequest{Path: c.path, InnerFilters: []map[string]any{merge(scope, map[string]any{c.field: wrong})}}
+				resp, err := e.list(req)
+				switch {
+				case err != nil && c.wrongCaseMayFail:
+					t.Logf("%s=%s: backend error, as documented: %v", c.field, wrong, err)
+				case err != nil:
+					t.Errorf("%s=%s: unexpected backend error: %v", c.field, wrong, err)
+				case resp.Total != 0:
+					t.Errorf("%s=%s matched %d rows: the backend no longer matches case-sensitively", c.field, wrong, resp.Total)
+				}
+				break
+			}
+		})
+	}
+}
+
+func scopeFilters(scope map[string]any) []map[string]any {
+	if len(scope) == 0 {
+		return nil
+	}
+	return []map[string]any{scope}
+}
+
+func contains(vs []string, v string) bool {
+	for _, x := range vs {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// TestIncidentSeverityFilterName: /runtime/incidents filters on incidentSeverity.
+// The name "severity" is accepted and matches nothing.
+func TestIncidentSeverityFilterName(t *testing.T) {
+	e := loadEnv(t)
+	for _, v := range contract.IncidentSeverity.Values {
+		if e.total(t, "/runtime/incidents", map[string]any{"incidentSeverity": v}) == 0 {
+			continue
+		}
+		if n := e.total(t, "/runtime/incidents", map[string]any{"severity": v}); n != 0 {
+			t.Errorf("filter name severity matched %d incidents: the backend now accepts it", n)
+		}
+		return
+	}
+	t.Skip("no incidents in this account")
+}
+
+// TestVulnNameIsUpperCase: CVE IDs are stored upper case, which is what contract.VulnName sends.
+func TestVulnNameIsUpperCase(t *testing.T) {
+	e := loadEnv(t)
+	const path = "/vulnerability_v2/vulnerability/list"
+	resp, err := e.list(armo.ListRequest{Path: path, PageSize: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range resp.Items {
+		var row struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &row) != nil || !strings.HasPrefix(row.Name, "CVE-") {
+			continue
+		}
+		if got := contract.VulnName(strings.ToLower(row.Name)); got != row.Name {
+			t.Fatalf("VulnName does not restore a stored CVE ID")
+		}
+		if e.total(t, path, map[string]any{"name": row.Name}) == 0 {
+			t.Errorf("filtering by a stored CVE ID matched nothing")
+		}
+		if n := e.total(t, path, map[string]any{"name": strings.ToLower(row.Name)}); n != 0 {
+			t.Errorf("a lower-case CVE ID matched %d rows: the backend no longer matches case-sensitively", n)
+		}
+		return
+	}
+	t.Skip("no CVE findings in this account")
+}
+
+// TestVulnWorkloadKindIsLowerCase: /vulnerability_v2 stores workload kinds lower
+// case, which is what contract.VulnWorkloadKind sends.
+func TestVulnWorkloadKindIsLowerCase(t *testing.T) {
+	e := loadEnv(t)
+	const path = "/vulnerability_v2/workload/list"
+	resp, err := e.list(armo.ListRequest{Path: path, PageSize: 50, Extra: map[string]any{"orderBy": "resourceHash:asc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Items) == 0 {
+		t.Skip("no workloads in this account")
+	}
+	for _, raw := range resp.Items {
+		var row struct {
+			Kind string `json:"kind"`
+		}
+		if json.Unmarshal(raw, &row) != nil || row.Kind == "" {
+			continue
+		}
+		if row.Kind != contract.VulnWorkloadKind(row.Kind) {
+			t.Fatalf("a workload has kind %q, which is not lower case", row.Kind)
+		}
+	}
+	var first struct {
+		Kind string `json:"kind"`
+	}
+	_ = json.Unmarshal(resp.Items[0], &first)
+	if first.Kind == "" {
+		t.Skip("first workload has no kind")
+	}
+	if e.total(t, path, map[string]any{"kind": first.Kind}) == 0 {
+		t.Errorf("filtering by a stored kind matched nothing")
+	}
+	title := strings.ToUpper(first.Kind[:1]) + first.Kind[1:]
+	if n := e.total(t, path, map[string]any{"kind": title}); n != 0 {
+		t.Errorf("kind %q matched %d workloads: the backend no longer matches case-sensitively", title, n)
+	}
+}

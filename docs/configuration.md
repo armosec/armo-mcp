@@ -100,5 +100,6 @@ than yourself.
 make test          # unit tests
 make build         # binary into ./bin
 make run           # run locally
-make system-test   # end-to-end tests
+make system-test   # end-to-end tests against a deployed armo-mcp
+make contract-test # checks the backend still matches the filter values in internal/contract
 ```

@@ -32,11 +32,11 @@ func (s *Server) queryPosture(ctx context.Context, ident armo.Identity, in Query
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, err := shape.Project(resp.Items, effectiveFields(in.Fields, in.Full, postureSummaryFields))
+	items, note, err := project(resp.Items, in.Fields, in.Full, postureSummaryFields)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}, nil
+	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
 }
 
 func (s *Server) QueryPosture(ctx context.Context, req *mcp.CallToolRequest, in QueryPostureInput) (*mcp.CallToolResult, QueryResult, error) {
