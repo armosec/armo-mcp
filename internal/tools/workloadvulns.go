@@ -21,6 +21,13 @@ const (
 	workloadVulnsMaxPerWorkload = 100
 	// workloadVulnsConcurrency bounds the parallel backend requests of one call.
 	workloadVulnsConcurrency = 4
+	// workloadVulnsTopCVEs is how many CVEs a summary row lists, worst first.
+	workloadVulnsTopCVEs = 5
+	// workloadVulnsTopFindings is how many findings a summary reads per workload to find
+	// that many distinct CVEs (a CVE in several packages is several findings).
+	workloadVulnsTopFindings = 30
+	// workloadVulnsWorstFirst orders one workload's findings: the cap keeps the worst ones.
+	workloadVulnsWorstFirst = "severityScore:desc,epssInfo.epss:desc"
 )
 
 // workloadsCount is left out: it is the account-wide number of workloads with the CVE, misleading on a per-workload row.
@@ -38,7 +45,8 @@ type QueryWorkloadVulnInput struct {
 	Exploitable *bool    `json:"exploitable,omitempty" jsonschema:"true: only CVEs that are known exploited (CISA KEV) or highly likely to be (EPSS 0.10 or more); false: only the rest"`
 	Page        int      `json:"page,omitempty" jsonschema:"1-based page number over workloads (default 1)"`
 	PageSize    int      `json:"page_size,omitempty" jsonschema:"workloads per page (default 10, max 25)"`
-	Fields      []string `json:"fields,omitempty" jsonschema:"dotted CVE field paths to include besides the workload columns (name is always included); omit for the summary projection"`
+	AllCVEs     bool     `json:"all_cves,omitempty" jsonschema:"false (default): one row per workload with CVE counts by severity and its 5 worst matching CVEs. true: one row per workload and CVE, worst first, up to 100 findings per workload; large, so combine it with filters or a small page_size"`
+	Fields      []string `json:"fields,omitempty" jsonschema:"dotted CVE field paths to include besides the workload columns (name is always included). Setting it returns one row per workload and CVE, like all_cves"`
 }
 
 // workloadRef is the part of a /vulnerability_v2/workload/list item that names a workload.
@@ -47,9 +55,14 @@ type workloadRef struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
+	// SeverityStats lists the workload's distinct CVE IDs per severity (measured on dev:
+	// the lengths are distinct CVEs, while criticalCount and its siblings count findings).
+	SeverityStats map[string][]string `json:"severityStats"`
 }
 
-// queryWorkloadVulnerabilities pages over workloads and returns one row per workload and CVE.
+// queryWorkloadVulnerabilities pages over workloads. By default it returns one
+// summary row per workload: CVE counts by severity and the worst matching CVEs.
+// With all_cves or fields it returns one row per workload and CVE.
 // Total counts workloads, not rows; Count is the rows on this page.
 func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput) (QueryResult, error) {
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, workloadVulnsDefaultSize, workloadVulnsMaxPageSize)
@@ -81,11 +94,16 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 		workloads = append(workloads, w)
 	}
 
-	fields := workloadVulnFields
+	allRows := in.AllCVEs || len(in.Fields) > 0
+	fields, perCall := workloadVulnFields, workloadVulnsTopFindings
+	if allRows {
+		perCall = workloadVulnsMaxPerWorkload
+	}
 	if len(in.Fields) > 0 {
 		// Always keep the CVE name: it identifies the row and drives the per-workload dedupe.
 		fields = append([]string{"name"}, in.Fields...)
 	}
+	matching := make([]int, len(workloads))
 	perWorkload := make([][]map[string]any, len(workloads))
 	truncated := make([]bool, len(workloads))
 	checks := make([]fieldCheck, len(workloads))
@@ -98,7 +116,8 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			perWorkload[i], truncated[i], checks[i], errs[i] = s.workloadCVEs(ctx, ident, in, w, fields)
+			perWorkload[i], matching[i], checks[i], errs[i] = s.workloadCVEs(ctx, ident, in, w, fields, perCall)
+			truncated[i] = matching[i] > perCall
 		}(i, w)
 	}
 	wg.Wait()
@@ -121,10 +140,18 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 		if truncated[i] {
 			cut++
 		}
-		items = append(items, rows...)
+		if allRows {
+			items = append(items, rows...)
+			continue
+		}
+		items = append(items, workloadSummary(workloads[i], matching[i], rows))
 	}
 	res := QueryResult{Total: wlResp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}
-	res.Note = workloadVulnNote(len(workloads), empty, cut)
+	if allRows {
+		res.Note = workloadVulnNote(len(workloads), empty, cut)
+	} else {
+		res.Note = workloadSummaryNote(len(workloads), empty)
+	}
 	if len(workloads) == 0 {
 		// No workload on the page: say whether the page is past the end or the workload filters match nothing.
 		if n := s.emptyNote(ctx, ident, wlReq, wlResp.Total, nil, len(wlReq.InnerFilters) > 0); n != "" {
@@ -133,6 +160,10 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 	}
 	if fieldNote != "" {
 		res.Note += "; " + fieldNote
+	}
+	if allRows {
+		// page_size counts workloads here, so the funnel's default advice (a page_size in items) would mislead.
+		return fitBudgetAdvising(res, s.MaxResponseBytes, "set workload to one workload, narrow with severity or cve, or use a smaller page_size (it counts workloads, and rows are grouped by workload)")
 	}
 	return res, nil
 }
@@ -193,34 +224,35 @@ func missingFields(requested []string, checks []fieldCheck) (string, error) {
 	return msg, nil
 }
 
-// workloadCVEs returns the matching CVEs of one workload, one row per CVE, and whether more existed than were kept.
-func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput, w workloadRef, fields []string) ([]map[string]any, bool, fieldCheck, error) {
+// workloadCVEs returns the matching CVEs of one workload, worst first, one row per CVE,
+// read from at most limit findings. The int is how many findings match in all.
+func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput, w workloadRef, fields []string, limit int) ([]map[string]any, int, fieldCheck, error) {
 	var check fieldCheck
 	f, err := vulnFilter(QueryVulnInput{
 		Kind: w.Kind, Severity: in.Severity, CVE: in.CVE, InUse: in.InUse, Exploitable: in.Exploitable,
 	})
 	if err != nil {
-		return nil, false, check, err
+		return nil, 0, check, err
 	}
 	// These names come from the backend's own row, so they are matched exactly:
 	// two workloads whose names differ only in letter case stay apart.
 	f["cluster"], f["namespace"], f["workload"] = w.Cluster, w.Namespace, w.Name
 	resp, err := s.Client.List(ctx, ident, armo.ListRequest{
-		Path: "/vulnerability_v2/vulnerability/list", PageNum: 0, PageSize: workloadVulnsMaxPerWorkload,
-		InnerFilters: []map[string]any{f},
+		Path: "/vulnerability_v2/vulnerability/list", PageNum: 0, PageSize: limit,
+		InnerFilters: []map[string]any{f}, Extra: map[string]any{"orderBy": workloadVulnsWorstFirst},
 	})
 	if err != nil {
-		return nil, false, check, fmt.Errorf("workload %s/%s: %w", w.Namespace, w.Name, err)
+		return nil, 0, check, fmt.Errorf("workload %s/%s: %w", w.Namespace, w.Name, err)
 	}
 	if len(in.Fields) > 0 && len(resp.Items) > 0 {
 		check.checked = true
 		if check.unknown, check.available, err = shape.Unknown(resp.Items, in.Fields); err != nil {
-			return nil, false, check, err
+			return nil, 0, check, err
 		}
 	}
 	items, err := shape.Project(resp.Items, fields)
 	if err != nil {
-		return nil, false, check, err
+		return nil, 0, check, err
 	}
 	rows := make([]map[string]any, 0, len(items))
 	seen := map[any]bool{}
@@ -238,7 +270,52 @@ func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in Query
 		}
 		rows = append(rows, row)
 	}
-	return rows, resp.Total > len(resp.Items), check, nil
+	return rows, resp.Total, check, nil
+}
+
+// workloadSummary is the default row: one per workload. cves_by_severity is the
+// backend's own count of the workload's distinct CVEs and ignores the CVE
+// filters; matching_findings and top_cves follow them.
+func workloadSummary(w workloadRef, matching int, rows []map[string]any) map[string]any {
+	counts := map[string]int{}
+	for sev, ids := range w.SeverityStats {
+		if len(ids) > 0 {
+			counts[sev] = len(ids)
+		}
+	}
+	if len(rows) > workloadVulnsTopCVEs {
+		rows = rows[:workloadVulnsTopCVEs]
+	}
+	top := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		cve := map[string]any{}
+		for k, v := range r {
+			switch k {
+			// The workload columns are on the row already, and id is an internal key no tool takes.
+			case "cluster", "namespace", "kind", "workload", "id":
+			default:
+				cve[k] = v
+			}
+		}
+		top = append(top, cve)
+	}
+	return map[string]any{
+		"cluster": w.Cluster, "namespace": w.Namespace, "kind": w.Kind, "workload": w.Name,
+		"cves_by_severity": counts, "matching_findings": matching, "top_cves": top,
+	}
+}
+
+func workloadSummaryNote(workloads, empty int) string {
+	parts := []string{
+		fmt.Sprintf("one row per workload (%d on this page; total counts workloads)", workloads),
+		"cves_by_severity counts all distinct CVEs of the workload and ignores the CVE filters",
+		"matching_findings (a finding is one CVE in one package) and top_cves follow the filters",
+		"for every CVE, set all_cves",
+	}
+	if empty > 0 {
+		parts = append(parts, fmt.Sprintf("%d of the workloads have no matching CVEs", empty))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func workloadFilter(in QueryWorkloadVulnInput) (map[string]any, error) {
@@ -269,7 +346,7 @@ func workloadVulnNote(workloads, empty, cut int) string {
 	}
 	if cut > 0 {
 		// The cap is on backend findings (one per CVE and package), before the per-CVE dedupe.
-		parts = append(parts, fmt.Sprintf("%d workloads have more than %d matching findings (a CVE in several packages is several findings), only the first %d findings are shown so some CVEs may be missing (narrow with severity or cve)", cut, workloadVulnsMaxPerWorkload, workloadVulnsMaxPerWorkload))
+		parts = append(parts, fmt.Sprintf("%d workloads have more than %d matching findings (a CVE in several packages is several findings), only the %d worst findings are shown so some CVEs may be missing (narrow with severity or cve)", cut, workloadVulnsMaxPerWorkload, workloadVulnsMaxPerWorkload))
 	}
 	return strings.Join(parts, "; ")
 }
