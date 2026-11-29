@@ -64,8 +64,10 @@ routes, which are not on the MCP allow-list.
 ## Errors
 
 A failed backend call reaches the assistant as a sentence that says what to change. The
-text never includes the request URL, which carries the account GUID; the server log keeps
-the underlying cause in a `cause` field.
+text never includes the request URL, which carries the account GUID. This holds for a
+cancelled call too. The server log keeps the underlying cause in a `cause` field, also
+when a tool adds its own context to the error (`query_workload_vulnerabilities` names the
+workload).
 
 | Backend answer | What the assistant is told |
 |---|---|
