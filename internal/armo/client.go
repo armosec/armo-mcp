@@ -27,6 +27,17 @@ type callerError struct {
 func (e *callerError) Error() string { return e.msg }
 func (e *callerError) Unwrap() error { return e.cause }
 
+// Cause returns what is behind a worded error, wherever it sits in err's chain:
+// the transport or backend failure that operators need and the caller does not.
+// It returns nil when err holds no worded error.
+func Cause(err error) error {
+	var worded *callerError
+	if errors.As(err, &worded) {
+		return worded.cause
+	}
+	return nil
+}
+
 // errBackendStatus marks 5xx responses. It is not exempt from the breaker.
 var errBackendStatus = errors.New("backend error")
 
@@ -274,7 +285,8 @@ func callError(err error) error {
 	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
 		return &callerError{cause: err, msg: "ARMO did not answer in time (30 seconds). Ask for less (smaller page_size, more filters), then retry"}
 	case errors.Is(err, context.Canceled):
-		return err
+		// Worded too: the raw transport error quotes the request URL.
+		return &callerError{cause: err, msg: "the request was cancelled before ARMO answered"}
 	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {

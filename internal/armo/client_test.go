@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -458,5 +459,22 @@ func TestErrorsAreWordedForTheCaller(t *testing.T) {
 	_, err = New(url, nil).List(context.Background(), ident, ListRequest{Path: "/x"})
 	if err == nil || !strings.Contains(err.Error(), "could not reach") || strings.Contains(err.Error(), "secret-guid") {
 		t.Errorf("unreachable: err = %v", err)
+	}
+	// The log needs the transport error, also when a tool wrapped the worded one.
+	if cause := Cause(fmt.Errorf("workload a/b: %w", err)); cause == nil || strings.Contains(cause.Error(), "could not reach") {
+		t.Errorf("Cause = %v, want the transport error behind the wording", cause)
+	}
+	if Cause(errors.New("plain")) != nil {
+		t.Error("Cause of an unworded error must be nil")
+	}
+
+	cctx, stop := context.WithCancel(context.Background())
+	stop()
+	_, err = New(slow.URL, slow.Client()).List(cctx, ident, ListRequest{Path: "/x"})
+	if err == nil || !strings.Contains(err.Error(), "cancelled") || strings.Contains(err.Error(), "secret-guid") {
+		t.Errorf("cancelled: err = %v", err)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: the cause must stay reachable, err = %v", err)
 	}
 }
