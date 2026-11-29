@@ -15,6 +15,21 @@ import (
 	"github.com/sony/gobreaker"
 )
 
+// callerError is an error whose text is written for the assistant that made the
+// call: it says what happened and what to change. The cause stays reachable
+// through errors.Is and errors.Unwrap (for the breaker, metrics and logs) but
+// is kept out of the text, because a transport error quotes the request URL.
+type callerError struct {
+	msg   string
+	cause error
+}
+
+func (e *callerError) Error() string { return e.msg }
+func (e *callerError) Unwrap() error { return e.cause }
+
+// errBackendStatus marks 5xx responses. It is not exempt from the breaker.
+var errBackendStatus = errors.New("backend error")
+
 // errAuthFailure marks 401/403 responses. It is wrapped (not returned bare) so
 // that the breaker's IsSuccessful hook can identify auth failures via
 // errors.Is and avoid counting them as circuit-breaker failures — an
@@ -178,7 +193,7 @@ func (c *Client) List(ctx context.Context, ident Identity, req ListRequest) (*Li
 		return out, nil
 	})
 	if err != nil {
-		return nil, breakerError(err)
+		return nil, callError(err)
 	}
 	return result.(*ListResponse), nil
 }
@@ -221,28 +236,54 @@ func responseError(res *http.Response) error {
 }
 
 // statusError classifies a non-2xx status so the breaker counts only backend
-// failures.
+// failures, and words it for the caller: what happened and what to change.
 func statusError(code int) error {
-	if code == http.StatusUnauthorized || code == http.StatusForbidden {
+	switch {
+	case code == http.StatusUnauthorized:
 		// Wrapped via errAuthFailure so IsSuccessful can exempt it from tripping the breaker.
-		return fmt.Errorf("%w: backend returned %d", errAuthFailure, code)
-	}
-	if code >= 400 && code < 500 {
+		return &callerError{cause: errAuthFailure, msg: "ARMO rejected the credentials (401): the sign-in or access key is invalid or expired. Reconnect the ARMO connector, or check the access key, then retry"}
+	case code == http.StatusForbidden:
+		return &callerError{cause: errAuthFailure, msg: "ARMO denied this request (403): this user or access key may not read this data in this account. Do not retry as is: check the user's role in ARMO, or pass another account"}
+	case code == http.StatusBadRequest:
 		// Other 4xx are request-level errors, not backend health. Wrapped via
 		// errClientRequest so IsSuccessful exempts them from the breaker.
-		return fmt.Errorf("%w: backend returned %d", errClientRequest, code)
-	}
-	if code < 200 || code >= 300 {
+		return &callerError{cause: errClientRequest, msg: "ARMO rejected this request (400): a filter or paging value is not accepted. Check the filter values, or retry with fewer filters"}
+	case code == http.StatusNotFound:
+		return &callerError{cause: errClientRequest, msg: "ARMO does not serve this data here (404). Retrying will not help"}
+	case code == http.StatusTooManyRequests:
+		return &callerError{cause: errClientRequest, msg: "ARMO is rate limiting this account (429): wait a few seconds, then retry with fewer calls"}
+	case code >= 400 && code < 500:
+		return &callerError{cause: errClientRequest, msg: fmt.Sprintf("ARMO rejected this request (%d). Check the arguments; retrying as is will not help", code)}
+	case code < 200 || code >= 300:
 		// 5xx (and any other non-2xx) responses indicate an unhealthy backend
 		// and count as a breaker failure.
-		return fmt.Errorf("backend error: status %d", code)
+		return &callerError{cause: errBackendStatus, msg: fmt.Sprintf("ARMO backend error (status %d): a failure on ARMO's side. Retry once; if it repeats, ask for less (smaller page_size, more filters)", code)}
 	}
 	return nil
 }
 
-func breakerError(err error) error {
-	if errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
-		return fmt.Errorf("%w: %w", ErrBackendUnavailable, err)
+// callError words a failed call for the caller. Errors that already are worded
+// pass through; what is left is the breaker and the transport.
+func callError(err error) error {
+	var worded *callerError
+	switch {
+	case errors.As(err, &worded), errors.Is(err, ErrDisabledForAccount):
+		return err
+	case errors.Is(err, gobreaker.ErrOpenState), errors.Is(err, gobreaker.ErrTooManyRequests):
+		return &callerError{cause: fmt.Errorf("%w: %w", ErrBackendUnavailable, err), msg: "the ARMO backend is temporarily unavailable after repeated failures. Wait 30 seconds, then retry"}
+	case errors.Is(err, context.DeadlineExceeded) || isTimeout(err):
+		return &callerError{cause: err, msg: "ARMO did not answer in time (30 seconds). Ask for less (smaller page_size, more filters), then retry"}
+	case errors.Is(err, context.Canceled):
+		return err
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return &callerError{cause: err, msg: "could not reach the ARMO backend. Retry shortly"}
 	}
 	return err
+}
+
+func isTimeout(err error) bool {
+	var t interface{ Timeout() bool }
+	return errors.As(err, &t) && t.Timeout()
 }

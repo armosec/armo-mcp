@@ -16,18 +16,23 @@ const cheatsheetText = `# ARMO MCP field & enum cheatsheet
 - query_incidents, query_risks severity: Critical, High, Medium, Low
 - query_cloud_posture severity: critical, high, medium, low, info, none
 - list_cloud_accounts provider: aws, azure, gcp
-- Names (cluster, namespace, workload, framework) must match exactly, including letter case.
+- Names (cluster, namespace, workload, framework) match in any letter case; several names: separate with commas.
 
 ## Selecting fields
 - Omit "fields" to get a compact summary projection (recommended, small).
-- Pass "fields" as dotted paths (e.g. "attributes.incidentStatus") to pick specific fields.
+- Pass "fields" as dotted paths (e.g. "epssInfo.epss") to pick specific fields.
 - A field that no returned record has is reported: the call fails when none of the requested
   fields exist, and otherwise the result carries a "note" naming the missing ones.
 - Pass "full": true only when you truly need every field (large responses).
 
 ## Paging
 - "page" is 1-based (default 1). "page_size" defaults to 25, max 100.
+- query_attack_chains is slow per row: "page_size" defaults to 10, max 25.
 - Each result includes total, page, page_size, count. Increase "page" to get more.
+- An empty page carries a "note": either the page is past the end (it names the last page), or
+  the filters match nothing (it says how many items exist without them).
+- query_posture covers the latest scan of each cluster only.
+- query_incidents "status" is the triage state: Open, Investigating, Dismissed or Resolved.
 
 ## Tools
 - query_vulnerabilities: filters "severity" (Critical/High/Medium/Low), "cve", "cluster", "namespace", "workload", "kind", "in_use" (true/false) and "exploitable" (true: known exploited or EPSS 0.10+). Workload filters list the CVEs of that workload.

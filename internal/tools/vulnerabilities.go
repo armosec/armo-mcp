@@ -16,7 +16,7 @@ type QueryVulnInput struct {
 	Severity string `json:"severity,omitempty" jsonschema:"filter by severity: Critical, High, Medium, Low, Negligible or Unknown, in any letter case; a comma-separated list matches any of them"`
 	// Workload scope: with cluster/namespace/workload/kind set, the result is the CVEs of those workloads.
 	// Combine with list_inventory to build a workload x CVE list one workload at a time.
-	Cluster     string   `json:"cluster,omitempty" jsonschema:"only CVEs found in this cluster (exact name)"`
+	Cluster     string   `json:"cluster,omitempty" jsonschema:"only CVEs found in this cluster (name in any letter case)"`
 	Namespace   string   `json:"namespace,omitempty" jsonschema:"only CVEs found in workloads of this namespace"`
 	Workload    string   `json:"workload,omitempty" jsonschema:"only CVEs found in the workload with this name"`
 	Kind        string   `json:"kind,omitempty" jsonschema:"only CVEs found in workloads of this kind, for example deployment, in any letter case"`
@@ -44,16 +44,12 @@ func (s *Server) queryVulnerabilities(ctx context.Context, ident armo.Identity, 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, note, err := project(resp.Items, in.Fields, in.Full, vulnSummaryFields)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
+	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, vulnSummaryFields)
 }
 
 // vulnFilter builds one innerFilters entry; the backend ANDs the keys of an entry.
-// The backend matches every value exactly and case-sensitively, so enum values go
-// through internal/contract; an unknown severity is an error, not an empty result.
+// The backend matches every value exactly and case-sensitively, so enum values and
+// names go through internal/contract; an unknown severity is an error, not an empty result.
 // isRelevant takes Yes/No. exploitable takes the UI's labels: a comma means OR, and
 // any other value (including Yes) matches everything.
 func vulnFilter(in QueryVulnInput) (map[string]any, error) {
@@ -63,16 +59,18 @@ func vulnFilter(in QueryVulnInput) (map[string]any, error) {
 	}
 	f := map[string]any{}
 	for k, v := range map[string]string{
-		"severity":  severity,
-		"cluster":   in.Cluster,
-		"namespace": in.Namespace,
-		"workload":  in.Workload,
-		"kind":      contract.VulnWorkloadKind(in.Kind),
-		"name":      contract.VulnName(in.CVE),
+		"severity": severity,
+		"kind":     contract.VulnWorkloadKind(in.Kind),
+		"name":     contract.VulnName(in.CVE),
 	} {
 		if v != "" {
 			f[k] = v
 		}
+	}
+	if err := nameFilters(f, map[string][2]string{
+		"cluster": {"cluster", in.Cluster}, "namespace": {"namespace", in.Namespace}, "workload": {"workload", in.Workload},
+	}); err != nil {
+		return nil, err
 	}
 	if in.InUse != nil {
 		f["isRelevant"] = yesNo(*in.InUse)

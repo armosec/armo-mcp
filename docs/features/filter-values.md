@@ -1,4 +1,4 @@
-# Filter values and field selection
+# Filter values, field selection, empty results and errors
 
 How armo-mcp turns what an assistant types into what the ARMO backend matches, and why
 a wrong value is an error and not an empty result.
@@ -24,7 +24,7 @@ A tool never sends caller text to the backend as is.
 | CVE ID (`cve`) | A `CVE-...` ID is sent upper case. Other IDs are sent as given. |
 | Workload kind (`kind`) on the CVE tools | Sent lower case. |
 | `fields` | If none of the requested fields exists on any returned record, the call fails and lists the fields the records have. If only some are missing, the rows are returned with a `note` naming them. A page with no rows is not checked. `query_workload_vulnerabilities` applies the same rule across all workloads of the page: a field is missing only when no finding of any workload has it. |
-| Names (cluster, namespace, workload, framework) | Sent as given: they must match exactly, including letter case. |
+| Names (cluster, namespace, workload, framework) | Matched in any letter case, using the backend's `\|equal&ignorecase` flag on each name. Several names separated by commas match any of them. A name containing `\|` (a backend match operator) fails before any backend call. |
 
 The valid values per tool:
 
@@ -35,11 +35,57 @@ The valid values per tool:
 | `query_cloud_posture` | `severity` | critical, high, medium, low, info, none |
 | `list_cloud_accounts` | `provider` | aws, azure, gcp |
 
+## Scope the server always applies
+
+| Tool | Always sent | Why |
+|---|---|---|
+| `query_posture` | `isLastScan: "1"` | The backend keeps every past scan. Without it the result mixes history into the current posture (measured on a dev account: about 26 times more rows than the latest scans hold). |
+| `query_cloud_posture` | the latest report of every cloud account, unless `report_guid` is given | Same reason; also the only scope the backend serves quickly. |
+| `query_attack_chains` | `page_size` default 10, max 25 | The backend computes each chain on request, about 0.25 s per row; 100 rows pass the 30 s timeout. |
+
+`query_incidents` shows `status`, the triage state a user sees (`Open`, `Investigating`,
+`Dismissed`, `Resolved`). `attributes.incidentStatus` is an internal processing state and is
+not in the summary.
+
+## Empty results
+
+An empty page always says why, in the result's `note`:
+
+| Case | Note | Cost |
+|---|---|---|
+| The page is past the end | The total, and the number of the last page. | None: the backend returns the total with the empty page. |
+| Filters match nothing | How many items exist without the caller's filters (the scope above still applies). | One more backend call of one row. |
+| Filters match nothing and nothing exists without them | The account has no data of this kind. | Same call. |
+| No filters and no rows | No note: the empty result is the answer. | None. |
+
+Not done yet: listing the valid names on a miss. That needs the backend's `uniqueValues`
+routes, which are not on the MCP allow-list.
+
+## Errors
+
+A failed backend call reaches the assistant as a sentence that says what to change. The
+text never includes the request URL, which carries the account GUID; the server log keeps
+the underlying cause in a `cause` field.
+
+| Backend answer | What the assistant is told |
+|---|---|
+| 400 | A filter or paging value is not accepted: check the values or use fewer filters. |
+| 401 | The sign-in or access key is invalid or expired: reconnect, then retry. |
+| 403 | This user or key may not read this data in this account: do not retry as is. |
+| 404 | This data is not served here: retrying will not help. |
+| 429 | Rate limited: wait a few seconds, retry with fewer calls. |
+| 5xx | A failure on ARMO's side: retry once, then ask for less. |
+| No answer in 30 s | Ask for less (smaller `page_size`, more filters), then retry. |
+| Circuit breaker open | Wait 30 seconds, then retry. |
+
 ## Where it lives
 
 - `internal/contract`: the table of values, one `Enum` per backend field, and the
   `Normalize` function every tool calls.
+- `internal/contract`: also `Name`, for names in any letter case.
 - `internal/tools/project.go`: the field check, shared by every tool that takes `fields`.
+- `internal/tools/hints.go`: the notes on empty pages.
+- `internal/armo/client.go` (`statusError`, `callError`): the error wording.
 - `test/contract`: tests that run the table against a live backend (`make contract-test`).
   They fail when the backend's values drift from the table. See `test/contract/README.md`.
 
@@ -48,6 +94,10 @@ The valid values per tool:
 1. Find the exact values on the backend and add an `Enum` to `internal/contract`.
 2. Normalize the input in the tool before building the filter; return the error as is.
 3. Add the enum to `enumChecks` in `test/contract` and run `make contract-test`.
+
+A name filter goes through `nameFilters` in the tool, and the endpoint is added to
+`nameChecks` in `test/contract`: the case-insensitive flag does not work on every endpoint
+(not on `/runtime/incidents`), so measure before relying on it.
 
 A yes/no filter stays a boolean in the tool's input and is translated in code, as
 `in_use` and `exploitable` are. Do not expose the backend's own yes/no text.

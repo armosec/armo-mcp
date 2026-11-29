@@ -134,6 +134,10 @@ func (s *Server) call(
 		zap.Bool("cached", false),
 	}
 	if runErr != nil {
+		// The error text is worded for the assistant; the cause behind it is what operators need.
+		if cause := errors.Unwrap(runErr); cause != nil {
+			fields = append(fields, zap.NamedError("cause", cause))
+		}
 		logger.Error("tool call audit", append(fields, zap.Error(runErr))...)
 	} else {
 		logger.Info("tool call audit", fields...)

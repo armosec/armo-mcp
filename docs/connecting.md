@@ -187,7 +187,12 @@ Severity and provider filters accept any letter case (`critical`, `Critical`) an
 values separated by commas (`critical,high`). A value that is not valid is rejected with
 the list of valid values, and so is a field selection that names no existing field, so the
 assistant gets an error it can correct instead of an empty result. Names (cluster,
-namespace, workload, framework) must match exactly, including letter case.
+namespace, workload, framework) match in any letter case.
+
+`query_posture` returns the latest scan only. When a query returns nothing, the result's
+`note` says whether the page is past the end or the filters match nothing, and how many
+items exist without the filters. Errors say what to change (for example "ask for less"
+on a timeout).
 
 ## How access works
 

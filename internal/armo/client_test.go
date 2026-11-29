@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestListBuildsRequestAndDecodesEnvelope(t *testing.T) {
@@ -78,8 +80,8 @@ func TestListUnauthorized(t *testing.T) {
 	defer srv.Close()
 	c := New(srv.URL, srv.Client())
 	_, err := c.List(context.Background(), Identity{CustomerGUID: "g", APIKey: "k"}, ListRequest{Path: "/x"})
-	if err == nil || !strings.HasPrefix(err.Error(), "unauthorized") {
-		t.Fatalf("err = %v, want prefix 'unauthorized'", err)
+	if !errors.Is(err, errAuthFailure) || !strings.Contains(err.Error(), "(403)") {
+		t.Fatalf("err = %v, want the worded 403 auth failure", err)
 	}
 }
 
@@ -155,8 +157,8 @@ func TestListUnauthorized401(t *testing.T) {
 	defer srv.Close()
 	c := New(srv.URL, srv.Client())
 	_, err := c.List(context.Background(), Identity{CustomerGUID: "g", APIKey: "bad"}, ListRequest{Path: "/x"})
-	if err == nil || !strings.HasPrefix(err.Error(), "unauthorized") {
-		t.Fatalf("err = %v, want prefix 'unauthorized'", err)
+	if !errors.Is(err, errAuthFailure) || !strings.Contains(err.Error(), "(401)") {
+		t.Fatalf("err = %v, want the worded 401 auth failure", err)
 	}
 }
 
@@ -195,8 +197,8 @@ func TestListCircuitOpensAfterFailures(t *testing.T) {
 	}
 
 	_, err := c.List(context.Background(), Identity{CustomerGUID: "g", APIKey: "k"}, ListRequest{Path: "/x"})
-	if err == nil || !strings.HasPrefix(err.Error(), "backend unavailable") {
-		t.Fatalf("err = %v, want prefix 'backend unavailable'", err)
+	if !errors.Is(err, ErrBackendUnavailable) || !strings.Contains(err.Error(), "temporarily unavailable") {
+		t.Fatalf("err = %v, want ErrBackendUnavailable worded for the caller", err)
 	}
 
 	if got := atomic.LoadInt32(&hits); got != hitsAfterTrip {
@@ -387,8 +389,8 @@ func TestDisabledForAccountMessage(t *testing.T) {
 	if errors.Is(err, ErrDisabledForAccount) {
 		t.Fatalf("plain 403: err = %v, want the unauthorized error, not ErrDisabledForAccount", err)
 	}
-	if err == nil || err.Error() != "unauthorized: backend returned 403" {
-		t.Errorf("plain 403: err = %v, want %q", err, "unauthorized: backend returned 403")
+	if !errors.Is(err, errAuthFailure) || !strings.Contains(err.Error(), "(403)") {
+		t.Errorf("plain 403: err = %v, want the worded 403 auth failure", err)
 	}
 }
 
@@ -417,5 +419,44 @@ func TestListCircuitStaysClosedOnDisabledForAccount(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&hits); got != before+1 {
 		t.Errorf("hits = %d, want %d: the request should have reached the server", got, before+1)
+	}
+}
+
+// Every failure reaches the assistant as a sentence that says what to change,
+// and never quotes the request URL (it carries the account GUID).
+func TestErrorsAreWordedForTheCaller(t *testing.T) {
+	ident := Identity{CustomerGUID: "secret-guid", APIKey: "k"}
+	for code, want := range map[int]string{
+		400: "Check the filter values",
+		404: "Retrying will not help",
+		429: "wait a few seconds",
+		502: "Retry once",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(code) }))
+		_, err := New(srv.URL, srv.Client()).List(context.Background(), ident, ListRequest{Path: "/x"})
+		srv.Close()
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), strconv.Itoa(code)) {
+			t.Errorf("%d: err = %v, want it to mention %q", code, err, want)
+		}
+	}
+
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { time.Sleep(200 * time.Millisecond) }))
+	defer slow.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := New(slow.URL, slow.Client()).List(ctx, ident, ListRequest{Path: "/x"})
+	if err == nil || !strings.Contains(err.Error(), "did not answer in time") || strings.Contains(err.Error(), "secret-guid") {
+		t.Errorf("timeout: err = %v", err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("timeout: the cause must stay reachable, err = %v", err)
+	}
+
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := down.URL
+	down.Close()
+	_, err = New(url, nil).List(context.Background(), ident, ListRequest{Path: "/x"})
+	if err == nil || !strings.Contains(err.Error(), "could not reach") || strings.Contains(err.Error(), "secret-guid") {
+		t.Errorf("unreachable: err = %v", err)
 	}
 }

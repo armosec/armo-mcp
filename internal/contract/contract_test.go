@@ -64,6 +64,25 @@ func TestVulnWorkloadKind(t *testing.T) {
 	}
 }
 
+func TestName(t *testing.T) {
+	cases := map[string]string{
+		"":        "",
+		" , ":     "",
+		"Prod":    "Prod|equal&ignorecase",
+		" a , B ": "a|equal&ignorecase,B|equal&ignorecase",
+	}
+	for in, want := range cases {
+		got, err := Name("cluster", in)
+		if err != nil || got != want {
+			t.Errorf("Name(%q) = %q, %v, want %q", in, got, err, want)
+		}
+	}
+	// A backend operator never reaches the backend.
+	if _, err := Name("cluster", "prod|like"); err == nil || !strings.Contains(err.Error(), "cluster") {
+		t.Errorf("want an error naming the parameter, got %v", err)
+	}
+}
+
 func TestVulnName(t *testing.T) {
 	cases := map[string]string{
 		"cve-2024-1234":       "CVE-2024-1234",

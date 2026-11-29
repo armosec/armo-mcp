@@ -29,7 +29,8 @@ func TestQueryPostureFramework(t *testing.T) {
 		t.Errorf("path = %q", gotPath)
 	}
 	filters := gotBody["innerFilters"].([]any)
-	if filters[0].(map[string]any)["frameworkName"] != "cis-v1.10.0" {
+	// Always the latest scan only, and the framework name in any letter case.
+	if f := filters[0].(map[string]any); len(filters) != 1 || f["frameworkName"] != "cis-v1.10.0|equal&ignorecase" || f["isLastScan"] != "1" {
 		t.Errorf("innerFilters = %v", gotBody["innerFilters"])
 	}
 	if out.Total != 3 || out.Items[0]["name"] != "C-0016" {

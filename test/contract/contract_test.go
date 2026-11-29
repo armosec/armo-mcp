@@ -311,3 +311,102 @@ func TestVulnWorkloadKindIsLowerCase(t *testing.T) {
 		t.Errorf("kind %q matched %d workloads: the backend no longer matches case-sensitively", title, n)
 	}
 }
+
+// nameChecks are the free-text name filters the tools send through contract.Name.
+// field is the filter name, key the row field holding a stored value for it.
+var nameChecks = []struct {
+	path  string
+	field string
+	key   string
+	scope func(t *testing.T, e env) map[string]any
+}{
+	{path: "/vulnerability_v2/workload/list", field: "cluster", key: "cluster"},
+	{path: "/vulnerability_v2/workload/list", field: "namespace", key: "namespace"},
+	{path: "/vulnerability_v2/workload/list", field: "workload", key: "name"},
+	{path: "/vulnerability_v2/vulnerability/list", field: "cluster", key: "cluster"},
+	{path: "/vulnerability_v2/vulnerability/list", field: "namespace", key: "namespace"},
+	{path: "/posture/controls", field: "frameworkName", key: "frameworkName", scope: func(*testing.T, env) map[string]any { return map[string]any{"isLastScan": "1"} }},
+	{path: "/cloudposture/controls", field: "frameworkName", key: "frameworkName", scope: cloudReportScope},
+}
+
+// contract.Name must match a stored name whatever its letter case, on every
+// endpoint whose tool uses it. Stored values are read from the workload list
+// (for the vulnerability list, whose rows are CVEs) or from the endpoint itself.
+func TestNamesMatchInAnyLetterCase(t *testing.T) {
+	e := loadEnv(t)
+	for _, c := range nameChecks {
+		t.Run(c.path+" "+c.field, func(t *testing.T) {
+			var scope map[string]any
+			if c.scope != nil {
+				scope = c.scope(t, e)
+			}
+			source := c.path
+			if strings.HasSuffix(c.path, "/vulnerability/list") {
+				source = "/vulnerability_v2/workload/list"
+			}
+			req := armo.ListRequest{Path: source, PageSize: 50}
+			if source == c.path && scope != nil {
+				req.InnerFilters = []map[string]any{scope}
+			}
+			resp, err := e.list(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, raw := range resp.Items {
+				var row map[string]any
+				_ = json.Unmarshal(raw, &row)
+				stored, _ := row[c.key].(string)
+				if stored == "" || otherCase(stored) == stored || strings.ContainsAny(stored, ",|") {
+					continue
+				}
+				exact := e.total(t, c.path, merge(scope, map[string]any{c.field: stored}))
+				if exact == 0 {
+					continue // a workload with no findings; try another row
+				}
+				if n := e.total(t, c.path, merge(scope, map[string]any{c.field: otherCase(stored)})); n != 0 {
+					t.Logf("the backend now matches %s without the flag (%d rows)", c.field, n)
+				}
+				name, err := contract.Name(c.field, otherCase(stored))
+				if err != nil {
+					t.Fatal("contract.Name rejected a stored name")
+				}
+				if n := e.total(t, c.path, merge(scope, map[string]any{c.field: name})); n != exact {
+					t.Errorf("contract.Name in another letter case matched %d rows, the stored name matches %d", n, exact)
+				}
+				return
+			}
+			t.Skip("no usable stored name in this account")
+		})
+	}
+}
+
+// query_posture always sends isLastScan "1". It must select a strict subset on
+// an account with scan history, and never nothing.
+func TestPostureLatestScanFilter(t *testing.T) {
+	e := loadEnv(t)
+	all := e.total(t, "/posture/controls", nil)
+	latest := e.total(t, "/posture/controls", map[string]any{"isLastScan": "1"})
+	if all == 0 {
+		t.Skip("no posture data in this account")
+	}
+	if latest == 0 || latest > all {
+		t.Errorf("isLastScan=1 matched %d of %d control rows", latest, all)
+	}
+}
+
+// query_incidents shows the top-level status. It must exist on incident rows.
+func TestIncidentRowsCarryStatus(t *testing.T) {
+	e := loadEnv(t)
+	resp, err := e.list(armo.ListRequest{Path: "/runtime/incidents", PageSize: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Items) == 0 {
+		t.Skip("no incidents in this account")
+	}
+	var row map[string]any
+	_ = json.Unmarshal(resp.Items[0], &row)
+	if s, _ := row["status"].(string); s == "" {
+		t.Errorf("incident row has no top-level status")
+	}
+}

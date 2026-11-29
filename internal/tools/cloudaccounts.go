@@ -35,11 +35,7 @@ func (s *Server) listCloudAccounts(ctx context.Context, ident armo.Identity, in 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, note, err := project(resp.Items, in.Fields, in.Full, cloudAccountsSummaryFields)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
+	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, cloudAccountsSummaryFields)
 }
 
 func (s *Server) ListCloudAccounts(ctx context.Context, req *mcp.CallToolRequest, in ListCloudAccountsInput) (*mcp.CallToolResult, QueryResult, error) {

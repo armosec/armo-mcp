@@ -28,6 +28,10 @@ With the env vars unset, the tests SKIP (green).
   the table exists.
 - `/runtime/incidents` filters on `incidentSeverity`; the name `severity` matches nothing.
 - CVE IDs are stored upper case and `/vulnerability_v2` workload kinds lower case.
+- A name sent through `contract.Name` in another letter case matches the same rows as the
+  stored name, on every endpoint whose tool uses it (`nameChecks`).
+- `isLastScan: "1"` on `/posture/controls` selects some rows and never more than all.
+- Incident rows carry a top-level `status`.
 
 A check with no data to work on skips. Use an account that has CVE findings,
 incidents, risks and at least one scanned cloud account.

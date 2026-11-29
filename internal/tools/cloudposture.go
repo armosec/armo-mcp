@@ -19,7 +19,7 @@ var cloudPostureSummaryFields = []string{"cloudControlName", "cloudControlID", "
 type QueryCloudPostureInput struct {
 	AccountInput
 	Severity   string   `json:"severity,omitempty" jsonschema:"filter by severity: critical, high, medium, low, info or none, in any letter case; a comma-separated list matches any of them"`
-	Framework  string   `json:"framework,omitempty" jsonschema:"filter by cloud compliance framework name (e.g. cis_1.4)"`
+	Framework  string   `json:"framework,omitempty" jsonschema:"filter by cloud compliance framework name (e.g. cis_1.4), in any letter case"`
 	ReportGUID string   `json:"report_guid,omitempty" jsonschema:"advanced: scan report GUID(s) to scope the controls to, comma-separated (from a cloud account's reportGUID). Omit to scope automatically to the latest scan of every cloud account."`
 	Page       int      `json:"page,omitempty" jsonschema:"1-based page number (default 1)"`
 	PageSize   int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
@@ -63,19 +63,15 @@ func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in 
 	if severity != "" {
 		f["severity"] = severity
 	}
-	if in.Framework != "" {
-		f["frameworkName"] = in.Framework
+	if err := nameFilters(f, map[string][2]string{"framework": {"frameworkName", in.Framework}}); err != nil {
+		return QueryResult{}, err
 	}
 	req.InnerFilters = []map[string]any{f}
 	resp, err := s.Client.List(ctx, ident, req)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, note, err := project(resp.Items, in.Fields, in.Full, cloudPostureSummaryFields)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
+	return s.page(ctx, ident, req, resp, map[string]any{"reportGUID": reportScope}, severity != "" || in.Framework != "", in.Fields, in.Full, cloudPostureSummaryFields)
 }
 
 // latestCloudReportGUIDs returns the current scan report GUID of every cloud
@@ -98,7 +94,8 @@ func (s *Server) latestCloudReportGUIDs(ctx context.Context, ident armo.Identity
 	var guids []string
 	fetched := 0
 	for page := 0; page < maxPages; page++ {
-		resp, err := s.Client.List(ctx, ident, armo.ListRequest{Path: "/cloudposture/accounts", PageNum: page, PageSize: pageSize})
+		req := armo.ListRequest{Path: "/cloudposture/accounts", PageNum: page, PageSize: pageSize}
+		resp, err := s.Client.List(ctx, ident, req)
 		if err != nil {
 			return nil, err
 		}

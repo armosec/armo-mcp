@@ -28,7 +28,7 @@ var workloadVulnFields = []string{"name", "id", "severity", "exploitable", "isRe
 
 type QueryWorkloadVulnInput struct {
 	AccountInput
-	Cluster     string   `json:"cluster,omitempty" jsonschema:"only workloads of this cluster (exact name)"`
+	Cluster     string   `json:"cluster,omitempty" jsonschema:"only workloads of this cluster (name in any letter case)"`
 	Namespace   string   `json:"namespace,omitempty" jsonschema:"only workloads of this namespace"`
 	Kind        string   `json:"kind,omitempty" jsonschema:"only workloads of this kind, for example deployment"`
 	Workload    string   `json:"workload,omitempty" jsonschema:"only the workload with this name"`
@@ -61,7 +61,11 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 
 	// The backend's default order is unstable across pages (workloads repeat or go missing), so sort on the unique key.
 	wlReq := armo.ListRequest{Path: "/vulnerability_v2/workload/list", PageNum: pageNum, PageSize: pageSize, Extra: map[string]any{"orderBy": "resourceHash:asc"}}
-	if f := workloadFilter(in); len(f) > 0 {
+	f, err := workloadFilter(in)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	if len(f) > 0 {
 		wlReq.InnerFilters = []map[string]any{f}
 	}
 	wlResp, err := s.Client.List(ctx, ident, wlReq)
@@ -121,6 +125,12 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 	}
 	res := QueryResult{Total: wlResp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}
 	res.Note = workloadVulnNote(len(workloads), empty, cut)
+	if len(workloads) == 0 {
+		// No workload on the page: say whether the page is past the end or the workload filters match nothing.
+		if n := s.emptyNote(ctx, ident, wlReq, wlResp.Total, nil, len(wlReq.InnerFilters) > 0); n != "" {
+			res.Note = n
+		}
+	}
 	if fieldNote != "" {
 		res.Note += "; " + fieldNote
 	}
@@ -187,12 +197,14 @@ func missingFields(requested []string, checks []fieldCheck) (string, error) {
 func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput, w workloadRef, fields []string) ([]map[string]any, bool, fieldCheck, error) {
 	var check fieldCheck
 	f, err := vulnFilter(QueryVulnInput{
-		Cluster: w.Cluster, Namespace: w.Namespace, Workload: w.Name, Kind: w.Kind,
-		Severity: in.Severity, CVE: in.CVE, InUse: in.InUse, Exploitable: in.Exploitable,
+		Kind: w.Kind, Severity: in.Severity, CVE: in.CVE, InUse: in.InUse, Exploitable: in.Exploitable,
 	})
 	if err != nil {
 		return nil, false, check, err
 	}
+	// These names come from the backend's own row, so they are matched exactly:
+	// two workloads whose names differ only in letter case stay apart.
+	f["cluster"], f["namespace"], f["workload"] = w.Cluster, w.Namespace, w.Name
 	resp, err := s.Client.List(ctx, ident, armo.ListRequest{
 		Path: "/vulnerability_v2/vulnerability/list", PageNum: 0, PageSize: workloadVulnsMaxPerWorkload,
 		InnerFilters: []map[string]any{f},
@@ -229,13 +241,16 @@ func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in Query
 	return rows, resp.Total > len(resp.Items), check, nil
 }
 
-func workloadFilter(in QueryWorkloadVulnInput) map[string]any {
+func workloadFilter(in QueryWorkloadVulnInput) (map[string]any, error) {
 	f := map[string]any{}
+	// The list filters on "workload"; its "name" key is the CVE name.
+	if err := nameFilters(f, map[string][2]string{
+		"cluster": {"cluster", in.Cluster}, "namespace": {"namespace", in.Namespace}, "workload": {"workload", in.Workload},
+	}); err != nil {
+		return nil, err
+	}
 	for k, v := range map[string]string{
-		"cluster":   in.Cluster,
-		"namespace": in.Namespace,
-		"kind":      contract.VulnWorkloadKind(in.Kind),
-		"workload":  in.Workload, // the list filters on "workload"; its "name" key is the CVE name
+		"kind": contract.VulnWorkloadKind(in.Kind),
 		// The workload list joins the CVE table, so with a CVE set the page holds only workloads
 		// that have it and the fan-out skips the rest (measured on dev: CVE-2024-1086 -> 2 of 184 workloads).
 		"cveName": contract.VulnName(in.CVE),
@@ -244,7 +259,7 @@ func workloadFilter(in QueryWorkloadVulnInput) map[string]any {
 			f[k] = v
 		}
 	}
-	return f
+	return f, nil
 }
 
 func workloadVulnNote(workloads, empty, cut int) string {

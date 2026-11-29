@@ -21,7 +21,10 @@ func sentFilter(t *testing.T, run func(s *Server) error) map[string]any {
 	var body map[string]any
 	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(b, &body)
+		if body == nil {
+			// Only the first request: an empty page triggers a second, unfiltered one for the hint.
+			_ = json.Unmarshal(b, &body)
+		}
 		_, _ = io.WriteString(w, `{"response":[],"total":{"value":0}}`)
 	})
 	defer closeFn()

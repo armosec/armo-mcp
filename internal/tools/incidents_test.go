@@ -15,7 +15,7 @@ func TestQueryIncidentsSeverityFilter(t *testing.T) {
 	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &gotBody)
-		_, _ = io.WriteString(w, `{"response":[{"name":"inc-1","kind":"exec","clusterName":"prod","secret":"x","attributes":{"incidentStatus":"open","noise":"drop-me"}}],"total":{"value":2}}`)
+		_, _ = io.WriteString(w, `{"response":[{"name":"inc-1","kind":"exec","clusterName":"prod","secret":"x","status":"Open","attributes":{"incidentStatus":"completed","noise":"drop-me"}}],"total":{"value":2}}`)
 	})
 	defer closeFn()
 
@@ -41,15 +41,11 @@ func TestQueryIncidentsSeverityFilter(t *testing.T) {
 	if _, dropped := out.Items[0]["secret"]; dropped {
 		t.Errorf("summary should drop unlisted 'secret' field")
 	}
-	// dotted-path projection: attributes.incidentStatus should survive
-	attrs, ok := out.Items[0]["attributes"].(map[string]any)
-	if !ok {
-		t.Errorf("expected attributes to be map[string]any, got %T", out.Items[0]["attributes"])
+	// The summary shows the triage status, not the internal processing state.
+	if out.Items[0]["status"] != "Open" {
+		t.Errorf("status = %v, want Open", out.Items[0]["status"])
 	}
-	if attrs["incidentStatus"] != "open" {
-		t.Errorf("expected attributes.incidentStatus=open, got %v", attrs["incidentStatus"])
-	}
-	if _, hasNoise := attrs["noise"]; hasNoise {
-		t.Errorf("attributes should not contain unlisted 'noise' field")
+	if _, has := out.Items[0]["attributes"]; has {
+		t.Errorf("summary must not carry attributes.incidentStatus: %v", out.Items[0])
 	}
 }

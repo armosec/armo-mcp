@@ -9,7 +9,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var incidentsSummaryFields = []string{"guid", "name", "kind", "attributes.incidentStatus", "updatedTime", "clusterName", "signature"}
+// status is the triage state a user sees (Open, Investigating, Dismissed, Resolved).
+// attributes.incidentStatus is the internal processing state ("completed") and is not shown.
+var incidentsSummaryFields = []string{"guid", "name", "kind", "status", "updatedTime", "clusterName", "signature"}
 
 type QueryIncidentsInput struct {
 	AccountInput
@@ -37,11 +39,7 @@ func (s *Server) queryIncidents(ctx context.Context, ident armo.Identity, in Que
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, note, err := project(resp.Items, in.Fields, in.Full, incidentsSummaryFields)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
+	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, incidentsSummaryFields)
 }
 
 func (s *Server) QueryIncidents(ctx context.Context, req *mcp.CallToolRequest, in QueryIncidentsInput) (*mcp.CallToolResult, QueryResult, error) {

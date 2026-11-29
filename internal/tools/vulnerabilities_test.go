@@ -101,7 +101,7 @@ func TestQueryVulnerabilitiesWorkloadScopeFilters(t *testing.T) {
 	if len(filters) != 1 {
 		t.Fatalf("want one ANDed filter entry, got %v", filters)
 	}
-	want := map[string]any{"cluster": "c1", "namespace": "ns", "workload": "web", "kind": "deployment", "name": "CVE-1", "isRelevant": "Yes", "exploitable": "No"}
+	want := map[string]any{"cluster": "c1|equal&ignorecase", "namespace": "ns|equal&ignorecase", "workload": "web|equal&ignorecase", "kind": "deployment", "name": "CVE-1", "isRelevant": "Yes", "exploitable": "No"}
 	got := filters[0].(map[string]any)
 	for k, v := range want {
 		if got[k] != v {
