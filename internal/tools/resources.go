@@ -32,11 +32,12 @@ const cheatsheetText = `# ARMO MCP field & enum cheatsheet
 - An empty page carries a "note": either the page is past the end (it names the last page), or
   the filters match nothing (it says how many items exist without them).
 - query_posture covers the latest scan of each cluster only.
+- A result is at most 60 KB. A larger page is cut to the items that fit and the "note" says how many were returned and how to get the rest.
 - query_incidents "status" is the triage state: Open, Investigating, Dismissed or Resolved.
 
 ## Tools
 - query_vulnerabilities: filters "severity" (Critical/High/Medium/Low), "cve", "cluster", "namespace", "workload", "kind", "in_use" (true/false) and "exploitable" (true: known exploited or EPSS 0.10+). Workload filters list the CVEs of that workload.
-- query_workload_vulnerabilities: one row per workload and CVE. Same scope and CVE filters as query_vulnerabilities (cluster, namespace, kind, workload; severity, cve, in_use, exploitable). Pages over workloads: "page_size" is workloads (default 10, max 25) and "total" counts workloads. For a full export keep calling until you have covered total workloads. With "cve" set, the pages hold only the workloads that have that CVE and "total" counts only those; "which workloads have CVE-X" is one call when total is 25 or less, otherwise keep paging until you have covered total.
+- query_workload_vulnerabilities: by default one row per workload with "cves_by_severity" (all distinct CVEs of the workload, not affected by the CVE filters), "matching_findings" and "top_cves" (the 5 worst CVEs that match the filters). Set "all_cves" for one row per workload and CVE; that is large, so set "workload" or other filters with it. Same scope and CVE filters as query_vulnerabilities (cluster, namespace, kind, workload; severity, cve, in_use, exploitable). Pages over workloads: "page_size" is workloads (default 10, max 25) and "total" counts workloads. For a full export keep calling until you have covered total workloads. With "cve" set, the pages hold only the workloads that have that CVE and "total" counts only those; "which workloads have CVE-X" is one call when total is 25 or less, otherwise keep paging until you have covered total.
 - query_posture: filter "framework" (a compliance framework name)
 - query_incidents: filter "severity" (Critical/High/Medium/Low)
 - query_risks: filter "severity" (Critical/High/Medium/Low)

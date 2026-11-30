@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -48,7 +49,7 @@ func TestQueryWorkloadVulnerabilitiesFlattensPerWorkload(t *testing.T) {
 
 	yes := true
 	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"},
-		QueryWorkloadVulnInput{Cluster: "c1", Kind: "Deployment", Workload: "web", InUse: &yes, Exploitable: &yes, Page: 2, PageSize: 50})
+		QueryWorkloadVulnInput{Cluster: "c1", Kind: "Deployment", Workload: "web", InUse: &yes, Exploitable: &yes, Page: 2, PageSize: 50, AllCVEs: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,11 +94,11 @@ func TestQueryWorkloadVulnerabilitiesFlagsTruncation(t *testing.T) {
 		_, _ = io.WriteString(w, `{"response":[{"name":"CVE-1"}],"total":{"value":5000}}`)
 	})
 	defer closeFn()
-	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryWorkloadVulnInput{})
+	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryWorkloadVulnInput{AllCVEs: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.Note, "only the first 100 findings are shown") {
+	if !strings.Contains(out.Note, "only the 100 worst findings are shown") {
 		t.Errorf("note = %q", out.Note)
 	}
 }
@@ -236,5 +237,111 @@ func TestQueryWorkloadVulnerabilitiesReportsUnknownFields(t *testing.T) {
 	}
 	if strings.Contains(out.Note, "not present") {
 		t.Errorf("note = %q", out.Note)
+	}
+}
+
+func TestQueryWorkloadVulnerabilitiesSummarizesByDefault(t *testing.T) {
+	var mu sync.Mutex
+	var cveBody map[string]any
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(b, &body)
+		if strings.HasSuffix(r.URL.Path, "/workload/list") {
+			// criticalCount counts findings; severityStats lists the distinct CVEs.
+			_, _ = io.WriteString(w, `{"response":[{"cluster":"c","namespace":"n","kind":"deployment","name":"web","criticalCount":9,
+				"severityStats":{"Critical":["CVE-1","CVE-2"],"High":["CVE-3"],"Low":[]}}],"total":{"value":40}}`)
+			return
+		}
+		mu.Lock()
+		cveBody = body
+		mu.Unlock()
+		// Seven distinct CVEs, the first one in two packages.
+		_, _ = io.WriteString(w, `{"response":[{"name":"CVE-1","severity":"Critical"},{"name":"CVE-1","severity":"Critical"},
+			{"name":"CVE-2","severity":"Critical"},{"name":"CVE-3","severity":"High"},{"name":"CVE-4"},{"name":"CVE-5"},{"name":"CVE-6"},{"name":"CVE-7"}],"total":{"value":250}}`)
+	})
+	defer closeFn()
+	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryWorkloadVulnInput{Severity: "critical"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A summary reads few findings per workload, worst first.
+	if cveBody["pageSize"] != float64(workloadVulnsTopFindings) || cveBody["orderBy"] != workloadVulnsWorstFirst {
+		t.Errorf("cve request = size %v, order %v", cveBody["pageSize"], cveBody["orderBy"])
+	}
+	if out.Total != 40 || out.Count != 1 || len(out.Items) != 1 {
+		t.Fatalf("meta = %+v", out)
+	}
+	row := out.Items[0]
+	if row["workload"] != "web" || row["matching_findings"] != 250 {
+		t.Errorf("row = %+v", row)
+	}
+	counts := row["cves_by_severity"].(map[string]int)
+	if counts["Critical"] != 2 || counts["High"] != 1 || len(counts) != 2 {
+		t.Errorf("counts = %v", counts)
+	}
+	top := row["top_cves"].([]map[string]any)
+	if len(top) != workloadVulnsTopCVEs || top[0]["name"] != "CVE-1" || top[1]["name"] != "CVE-2" {
+		t.Errorf("top = %v", top)
+	}
+	if _, short := row["top_cves_note"]; short {
+		t.Errorf("a full top list needs no note: %v", row)
+	}
+	if _, repeated := top[0]["workload"]; repeated {
+		t.Errorf("a top CVE should not repeat the workload columns: %v", top[0])
+	}
+	if !strings.Contains(out.Note, "all_cves") {
+		t.Errorf("note = %q", out.Note)
+	}
+}
+
+func TestQueryWorkloadVulnerabilitiesAllCVEsFitsTheBudget(t *testing.T) {
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/workload/list") {
+			_, _ = io.WriteString(w, `{"response":[{"cluster":"c","namespace":"n","kind":"deployment","name":"big"}],"total":{"value":1}}`)
+			return
+		}
+		var rows []string
+		for i := 0; i < 60; i++ {
+			rows = append(rows, `{"name":"CVE-`+strings.Repeat("9", 100)+strconv.Itoa(i)+`"}`)
+		}
+		_, _ = io.WriteString(w, `{"response":[`+strings.Join(rows, ",")+`],"total":{"value":60}}`)
+	})
+	defer closeFn()
+	s.MaxResponseBytes = 4 * 1024
+	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryWorkloadVulnInput{AllCVEs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count >= 60 || out.Count != len(out.Items) {
+		t.Fatalf("count = %d, items = %d", out.Count, len(out.Items))
+	}
+	// page_size counts workloads in this tool: the advice must not offer one in rows.
+	if !strings.Contains(out.Note, "size limit") || !strings.Contains(out.Note, "set workload") || strings.Contains(out.Note, "or less") {
+		t.Errorf("note = %q", out.Note)
+	}
+}
+
+// One CVE in many packages fills the findings a summary reads: the row says
+// that top_cves is short, so "1 listed" is not read as "1 matches".
+func TestQueryWorkloadVulnerabilitiesFlagsAShortTopList(t *testing.T) {
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/workload/list") {
+			_, _ = io.WriteString(w, `{"response":[{"cluster":"c","namespace":"n","kind":"deployment","name":"web",
+				"severityStats":{"Critical":["CVE-1","CVE-2","CVE-3","CVE-4","CVE-5","CVE-6"]}}],"total":{"value":1}}`)
+			return
+		}
+		rows := strings.TrimSuffix(strings.Repeat(`{"name":"CVE-1","severity":"Critical"},`, workloadVulnsTopFindings), ",")
+		_, _ = io.WriteString(w, `{"response":[`+rows+`],"total":{"value":90}}`)
+	})
+	defer closeFn()
+	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryWorkloadVulnInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := out.Items[0]
+	note, _ := row["top_cves_note"].(string)
+	if len(row["top_cves"].([]map[string]any)) != 1 || !strings.Contains(note, "more CVEs match") {
+		t.Errorf("row = %+v", row)
 	}
 }

@@ -24,6 +24,8 @@ type Server struct {
 	Limiter *limit.Limiter
 	Cache   *cache.Cache[QueryResult]
 	Metrics *metrics.Metrics
+	// MaxResponseBytes is the size budget of one tool result as JSON. Zero means the default (60 KB).
+	MaxResponseBytes int
 	// Accounts caches each OAuth token's account list with names. Nil looks
 	// the list up on every call.
 	Accounts *cache.Cache[[]armo.Account]
@@ -72,7 +74,7 @@ func (s *Server) Register(m *mcp.Server) {
 	}, s.QueryVulnerabilities)
 	mcp.AddTool(m, &mcp.Tool{
 		Name:        "query_workload_vulnerabilities",
-		Description: "List the CVEs of the caller's workloads, one row per workload and CVE. Read-only. Pages over workloads (default 10, max 25 per call), so a full export is a few calls: keep calling with the next page until you have covered total workloads. Supports workload scope (cluster, namespace, kind, workload) and CVE filters (severity, cve, in_use, exploitable). With cve set, the pages hold only the workloads that have that CVE and total counts only those; \"which workloads have CVE-X\" is one call when total is 25 or less, otherwise keep paging until you have covered total. Note: in_use and the isRelevant column are account-wide (the package is loaded in some workload), not per-workload.",
+		Description: "Vulnerabilities per workload. Read-only. By default one row per workload: its CVE counts by severity (cves_by_severity), how many findings match the filters (matching_findings) and its 5 worst matching CVEs (top_cves). Set all_cves to get one row per workload and CVE, worst first; that is large, so set workload or other filters with it. Pages over workloads (default 10, max 25 per call): keep calling with the next page until you have covered total workloads. Supports workload scope (cluster, namespace, kind, workload) and CVE filters (severity, cve, in_use, exploitable). With cve set, the pages hold only the workloads that have that CVE and total counts only those; \"which workloads have CVE-X\" is one call when total is 25 or less. Note: in_use and the isRelevant column are account-wide (the package is loaded in some workload), not per-workload.",
 	}, s.QueryWorkloadVulnerabilities)
 	mcp.AddTool(m, &mcp.Tool{
 		Name:        "query_posture",

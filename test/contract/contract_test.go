@@ -410,3 +410,84 @@ func TestIncidentRowsCarryStatus(t *testing.T) {
 		t.Errorf("incident row has no top-level status")
 	}
 }
+
+// The per-workload summary of query_workload_vulnerabilities takes its CVE
+// counts from severityStats on the workload row, and its top CVEs from the
+// vulnerability list sorted worst first. Both are checked here.
+func TestWorkloadRowsCarryCVEsPerSeverity(t *testing.T) {
+	e := loadEnv(t)
+	resp, err := e.list(armo.ListRequest{Path: "/vulnerability_v2/workload/list", Extra: map[string]any{"orderBy": "criticalCount:desc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Items) == 0 {
+		t.Skip("no workloads in this account")
+	}
+	var row struct {
+		Cluster       string              `json:"cluster"`
+		Namespace     string              `json:"namespace"`
+		Name          string              `json:"name"`
+		SeverityStats map[string][]string `json:"severityStats"`
+	}
+	if err := json.Unmarshal(resp.Items[0], &row); err != nil {
+		t.Fatalf("workload row: %v", err)
+	}
+	if len(row.SeverityStats) == 0 {
+		t.Fatal("workload row has no severityStats")
+	}
+	for sev := range row.SeverityStats {
+		if _, err := contract.VulnSeverity.Normalize(sev); err != nil {
+			t.Errorf("severityStats key %q is not a known severity", sev)
+		}
+	}
+
+	// cves_by_severity is documented as not affected by the cve filter: the row of
+	// the same workload must list the same CVEs when the list is filtered by one.
+	distinct := func(stats map[string][]string) (n int, one string) {
+		for _, ids := range stats {
+			n += len(ids)
+			if len(ids) > 0 {
+				one = ids[0]
+			}
+		}
+		return n, one
+	}
+	all, cve := distinct(row.SeverityStats)
+	if cve != "" {
+		byCVE, err := e.list(armo.ListRequest{Path: "/vulnerability_v2/workload/list", InnerFilters: []map[string]any{
+			{"cluster": row.Cluster, "namespace": row.Namespace, "workload": row.Name, "cveName": cve}}})
+		if err != nil {
+			t.Fatalf("workload list with a CVE filter: %v", err)
+		}
+		if len(byCVE.Items) == 0 {
+			t.Fatal("the workload is missing from its own CVE's workload list")
+		}
+		var filtered struct {
+			SeverityStats map[string][]string `json:"severityStats"`
+		}
+		_ = json.Unmarshal(byCVE.Items[0], &filtered)
+		if got, _ := distinct(filtered.SeverityStats); got != all {
+			t.Errorf("severityStats lists %d CVEs with a CVE filter and %d without: the row follows the filter", got, all)
+		}
+	}
+
+	vulns, err := e.list(armo.ListRequest{
+		Path: "/vulnerability_v2/vulnerability/list", PageSize: 30,
+		InnerFilters: []map[string]any{{"cluster": row.Cluster, "namespace": row.Namespace, "workload": row.Name}},
+		Extra:        map[string]any{"orderBy": "severityScore:desc,epssInfo.epss:desc"},
+	})
+	if err != nil {
+		t.Fatalf("sorted vulnerability list: %v", err)
+	}
+	last := -1.0
+	for i, raw := range vulns.Items {
+		var v struct {
+			SeverityScore float64 `json:"severityScore"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		if i > 0 && v.SeverityScore > last {
+			t.Fatalf("row %d has severityScore %v after %v: the list is not sorted worst first", i, v.SeverityScore, last)
+		}
+		last = v.SeverityScore
+	}
+}
