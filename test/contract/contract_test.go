@@ -491,3 +491,54 @@ func TestWorkloadRowsCarryCVEsPerSeverity(t *testing.T) {
 		last = v.SeverityScore
 	}
 }
+
+// A filtered query that matches nothing lists the names the account has
+// (internal/tools/names.go). That needs each lookup below to answer with the
+// names the list rows carry.
+func TestUniqueValuesListStoredNames(t *testing.T) {
+	e := loadEnv(t)
+	for _, c := range []struct {
+		lookup, field string
+		list, key     string
+		scope         map[string]any
+	}{
+		{"/uniqueValues/vulnerability_v2/workload", "cluster", "/vulnerability_v2/workload/list", "cluster", nil},
+		{"/uniqueValues/vulnerability_v2/workload", "namespace", "/vulnerability_v2/workload/list", "namespace", nil},
+		{"/uniqueValues/posture/controls", "frameworkName", "/posture/controls", "frameworkName", map[string]any{"isLastScan": "1"}},
+	} {
+		t.Run(c.lookup+" "+c.field, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			have, err := armo.New(e.baseURL, &http.Client{}).UniqueValues(ctx, e.ident, c.lookup, c.field, scopeFilters(c.scope))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(have) == 0 {
+				t.Skip("no values in this account")
+			}
+			if len(have) >= armo.UniqueValuesPage {
+				t.Skipf("%d values or more: the list may be cut, so a row's name can be missing from it", armo.UniqueValuesPage)
+			}
+			resp, err := e.list(armo.ListRequest{Path: c.list, PageSize: 50, InnerFilters: scopeFilters(c.scope)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked := 0
+			for _, raw := range resp.Items {
+				var row map[string]any
+				_ = json.Unmarshal(raw, &row)
+				stored, _ := row[c.key].(string)
+				if stored == "" {
+					continue
+				}
+				checked++
+				if !contains(have, stored) {
+					t.Fatalf("a %s on a %s row is missing from the %d values of %s", c.key, c.list, len(have), c.lookup)
+				}
+			}
+			if checked == 0 {
+				t.Skip("no row with a name to compare")
+			}
+		})
+	}
+}

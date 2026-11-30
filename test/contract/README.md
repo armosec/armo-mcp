@@ -31,6 +31,8 @@ With the env vars unset, the tests SKIP (green).
 - A name sent through `contract.Name` in another letter case matches the same rows as the
   stored name, on every endpoint whose tool uses it (`nameChecks`).
 - `isLastScan: "1"` on `/posture/controls` selects some rows and never more than all.
+- The `uniqueValues` lookups behind the "no such name" note list every cluster, namespace
+  and framework name the list rows carry.
 - Incident rows carry a top-level `status`.
 - Workload rows carry `severityStats` (distinct CVEs per severity), and the vulnerability list sorts worst first on `severityScore`. The per-workload summary depends on both.
 

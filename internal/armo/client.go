@@ -132,16 +132,92 @@ func (c *Client) List(ctx context.Context, ident Identity, req ListRequest) (*Li
 			body[k] = v
 		}
 	}
+	out := &ListResponse{}
+	err := c.post(ctx, ident, req.Path, body, func(r io.Reader) error {
+		var env struct {
+			Response json.RawMessage `json:"response"`
+			Total    *struct {
+				Value int `json:"value"`
+			} `json:"total"`
+			Cursor string `json:"cursor"`
+		}
+		if err := json.NewDecoder(r).Decode(&env); err != nil {
+			return fmt.Errorf("decode response: %w", err)
+		}
+		out.Cursor = env.Cursor
+		if env.Total != nil {
+			out.Total = env.Total.Value
+		}
+		if req.ResponseKey == "" {
+			if len(env.Response) > 0 {
+				if err := json.Unmarshal(env.Response, &out.Items); err != nil {
+					return fmt.Errorf("decode response array: %w", err)
+				}
+			}
+		} else if len(env.Response) > 0 {
+			var nested map[string]json.RawMessage
+			if err := json.Unmarshal(env.Response, &nested); err != nil {
+				return fmt.Errorf("decode nested response object: %w", err)
+			}
+			if arr := nested[req.ResponseKey]; len(arr) > 0 {
+				if err := json.Unmarshal(arr, &out.Items); err != nil {
+					return fmt.Errorf("decode nested array %q: %w", req.ResponseKey, err)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UniqueValuesPage is how many values UniqueValues asks for. A result of this
+// length may be cut short.
+const UniqueValuesPage = 100
+
+// UniqueValues returns the distinct values one field has on a backend list,
+// from POST /uniqueValues/<domain>. innerFilters narrows the rows looked at.
+// The backend caps the list on its side; the order is the backend's.
+func (c *Client) UniqueValues(ctx context.Context, ident Identity, path, field string, innerFilters []map[string]any) ([]string, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
+	body := map[string]any{"fields": map[string]string{field: ""}, "pageNum": 1, "pageSize": UniqueValuesPage}
+	if len(innerFilters) > 0 {
+		body["innerFilters"] = innerFilters
+	}
+	var values []string
+	err := c.post(ctx, ident, path, body, func(r io.Reader) error {
+		var env struct {
+			Fields map[string][]string `json:"fields"`
+		}
+		if err := json.NewDecoder(r).Decode(&env); err != nil {
+			return fmt.Errorf("decode response: %w", err)
+		}
+		values = env.Fields[field]
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return values, nil
+}
+
+// post sends one JSON POST through the circuit breaker and hands a 2xx body to decode.
+func (c *Client) post(ctx context.Context, ident Identity, path string, body any, decode func(io.Reader) error) error {
 	buf, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	fullURL, err := c.resolveURL(req.Path, ident.CustomerGUID)
+	fullURL, err := c.resolveURL(path, ident.CustomerGUID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	result, err := c.breaker.Execute(func() (any, error) {
+	_, err = c.breaker.Execute(func() (any, error) {
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, fullURL, bytes.NewReader(buf))
 		if err != nil {
 			return nil, err
@@ -169,44 +245,12 @@ func (c *Client) List(ctx context.Context, ident Identity, req ListRequest) (*Li
 		if err := responseError(res); err != nil {
 			return nil, err
 		}
-
-		var env struct {
-			Response json.RawMessage `json:"response"`
-			Total    *struct {
-				Value int `json:"value"`
-			} `json:"total"`
-			Cursor string `json:"cursor"`
-		}
-		if err := json.NewDecoder(res.Body).Decode(&env); err != nil {
-			return nil, fmt.Errorf("decode response: %w", err)
-		}
-		out := &ListResponse{Cursor: env.Cursor}
-		if env.Total != nil {
-			out.Total = env.Total.Value
-		}
-		if req.ResponseKey == "" {
-			if len(env.Response) > 0 {
-				if err := json.Unmarshal(env.Response, &out.Items); err != nil {
-					return nil, fmt.Errorf("decode response array: %w", err)
-				}
-			}
-		} else if len(env.Response) > 0 {
-			var nested map[string]json.RawMessage
-			if err := json.Unmarshal(env.Response, &nested); err != nil {
-				return nil, fmt.Errorf("decode nested response object: %w", err)
-			}
-			if arr := nested[req.ResponseKey]; len(arr) > 0 {
-				if err := json.Unmarshal(arr, &out.Items); err != nil {
-					return nil, fmt.Errorf("decode nested array %q: %w", req.ResponseKey, err)
-				}
-			}
-		}
-		return out, nil
+		return nil, decode(res.Body)
 	})
 	if err != nil {
-		return nil, callError(err)
+		return callError(err)
 	}
-	return result.(*ListResponse), nil
+	return nil
 }
 
 // maxClientUALen caps the forwarded User-Agent.

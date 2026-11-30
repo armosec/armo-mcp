@@ -478,3 +478,39 @@ func TestErrorsAreWordedForTheCaller(t *testing.T) {
 		t.Errorf("cancelled: the cause must stay reachable, err = %v", err)
 	}
 }
+
+func TestUniqueValuesAsksForOneFieldAndReturnsItsValues(t *testing.T) {
+	var path string
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = io.WriteString(w, `{"fields":{"cluster":["a","b"],"other":["x"]}}`)
+	}))
+	defer srv.Close()
+	got, err := New(srv.URL, srv.Client()).UniqueValues(context.Background(), Identity{CustomerGUID: "g", APIKey: "k"},
+		"/uniqueValues/vulnerability_v2/workload", "cluster", []map[string]any{{"isLastScan": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("values = %v", got)
+	}
+	if path != "/api/v1/uniqueValues/vulnerability_v2/workload" {
+		t.Errorf("path = %q", path)
+	}
+	want := `{"fields":{"cluster":""},"innerFilters":[{"isLastScan":"1"}],"pageNum":1,"pageSize":100}`
+	if b, _ := json.Marshal(body); string(b) != want {
+		t.Errorf("body = %s, want %s", b, want)
+	}
+}
+
+func TestUniqueValuesReturnsTheBackendError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	if _, err := New(srv.URL, srv.Client()).UniqueValues(context.Background(), Identity{CustomerGUID: "g", Bearer: "t"}, "/uniqueValues/x", "f", nil); err == nil {
+		t.Fatal("want an error for 403")
+	}
+}

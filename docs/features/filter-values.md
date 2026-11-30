@@ -58,8 +58,26 @@ An empty page always says why, in the result's `note`:
 | Filters match nothing and nothing exists without them | The account has no data of this kind. | Same call. |
 | No filters and no rows | No note: the empty result is the answer. | None. |
 
-Not done yet: listing the valid names on a miss. That needs the backend's `uniqueValues`
-routes, which are not on the MCP allow-list.
+### Names the account does not have
+
+When filters match nothing and data exists without them, the server checks each name the
+caller filtered on and adds to the note, for each one the account does not have, the names
+it has: `This account has no cluster named "prod-us"; its cluster values are: prod-eu, staging`.
+
+| Tool | Parameter | Lookup |
+|---|---|---|
+| `query_vulnerabilities`, `query_workload_vulnerabilities` | `cluster`, `namespace` | `POST /uniqueValues/vulnerability_v2/workload` |
+| `query_posture` | `framework` | `POST /uniqueValues/posture/controls`, latest scan only |
+
+- Cost: one more backend call per name parameter the caller set, only on an empty filtered result.
+- The lookup is best effort. If it fails, the plain note is returned. A caller signed in with
+  OAuth gets the names only once the backend's MCP allow-list has the two lookup routes;
+  until then the lookup is refused and the note stays as it was.
+- The lookup asks for 100 values. A list that long may be cut short, so the server then says
+  nothing: a name missing from a partial list may still exist.
+- The note lists at most 30 names and says how many more there are.
+- Not covered: `workload` (an account has too many workload names for one list) and
+  `framework` on `query_cloud_posture` (the backend's lookup for that field answers 400).
 
 ## Errors
 
@@ -87,6 +105,7 @@ workload).
 - `internal/contract`: also `Name`, for names in any letter case.
 - `internal/tools/project.go`: the field check, shared by every tool that takes `fields`.
 - `internal/tools/hints.go`: the notes on empty pages.
+- `internal/tools/names.go`: the check of names the account does not have.
 - `internal/armo/client.go` (`statusError`, `callError`): the error wording.
 - `test/contract`: tests that run the table against a live backend (`make contract-test`).
   They fail when the backend's values drift from the table. See `test/contract/README.md`.
