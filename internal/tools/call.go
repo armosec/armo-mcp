@@ -134,6 +134,10 @@ func (s *Server) call(
 		zap.Bool("cached", false),
 	}
 	if runErr != nil {
+		// The error text is worded for the assistant; the cause behind it is what operators need.
+		if cause := armo.Cause(runErr); cause != nil {
+			fields = append(fields, zap.NamedError("cause", cause))
+		}
 		logger.Error("tool call audit", append(fields, zap.Error(runErr))...)
 	} else {
 		logger.Info("tool call audit", fields...)
@@ -155,6 +159,16 @@ func (s *Server) call(
 
 	if runErr != nil {
 		return nil, QueryResult{}, runErr
+	}
+	returned := len(out.Items)
+	if out, err = fitBudget(out, s.MaxResponseBytes); err != nil {
+		zap.L().Warn("tool response over the size limit", zap.String("tool", tool), zap.String("trace_id", traceID), zap.Int("items", returned))
+		return nil, QueryResult{}, err
+	}
+	if len(out.Items) < returned {
+		zap.L().Info("tool response cut to the size limit",
+			zap.String("tool", tool), zap.String("trace_id", traceID),
+			zap.Int("items", returned), zap.Int("kept", len(out.Items)))
 	}
 	account.Name = <-nameCh
 	out.Account = &account

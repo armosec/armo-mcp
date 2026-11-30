@@ -166,7 +166,7 @@ Thirteen tools, all read-only, all scoped to the ARMO accounts you belong to.
 | Tool | What it returns |
 |---|---|
 | `query_vulnerabilities` | CVE findings, filterable by severity, CVE, in-use, exploitable and workload scope (cluster, namespace, workload, kind) |
-| `query_workload_vulnerabilities` | the CVEs of each workload, one row per workload and CVE, with the same CVE filters; with `cve` set, only the workloads that have that CVE (still paged, 25 workloads per call, so follow `total`) |
+| `query_workload_vulnerabilities` | one row per workload: its CVE counts by severity and its 5 worst CVEs that match the same CVE filters; `all_cves` gives one row per workload and CVE. With `cve` set, only the workloads that have that CVE (still paged, 25 workloads per call, so follow `total`) |
 | `query_images` | container images with vulnerability rollups |
 | `query_posture` | Kubernetes posture controls, filterable by framework |
 | `query_cloud_posture` | cloud misconfiguration controls (CSPM) |
@@ -187,7 +187,16 @@ Severity and provider filters accept any letter case (`critical`, `Critical`) an
 values separated by commas (`critical,high`). A value that is not valid is rejected with
 the list of valid values, and so is a field selection that names no existing field, so the
 assistant gets an error it can correct instead of an empty result. Names (cluster,
-namespace, workload, framework) must match exactly, including letter case.
+namespace, workload, framework) match in any letter case.
+
+`query_posture` returns the latest scan only. When a query returns nothing, the result's
+`note` says whether the page is past the end or the filters match nothing, and how many
+items exist without the filters. Errors say what to change (for example "ask for less"
+on a timeout).
+
+A result is at most 60 KB. When a page is larger, the first items that fit are returned and
+the `note` says how many and how to get the rest (a smaller page, fewer fields, more
+filters).
 
 ## How access works
 

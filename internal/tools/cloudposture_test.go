@@ -56,7 +56,7 @@ func TestQueryCloudPostureAutoScopesToLatestReports(t *testing.T) {
 		t.Errorf("reportGUID scope = %v, want r1,r2", f["reportGUID"])
 	}
 	// severity lowercased; severity + frameworkName combined into the same object.
-	if f["severity"] != "critical" || f["frameworkName"] != "cis_1.4" {
+	if f["severity"] != "critical" || f["frameworkName"] != "cis_1.4|equal&ignorecase" {
 		t.Errorf("filter = %v (want severity=critical, frameworkName=cis_1.4)", f)
 	}
 	if out.Total != 117974 || out.Items[0]["cloudControlName"] != "S3 public" {

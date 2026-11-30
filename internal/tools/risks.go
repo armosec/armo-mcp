@@ -36,11 +36,7 @@ func (s *Server) queryRisks(ctx context.Context, ident armo.Identity, in QueryRi
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, note, err := project(resp.Items, in.Fields, in.Full, risksSummaryFields)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
+	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, risksSummaryFields)
 }
 
 func (s *Server) QueryRisks(ctx context.Context, req *mcp.CallToolRequest, in QueryRisksInput) (*mcp.CallToolResult, QueryResult, error) {

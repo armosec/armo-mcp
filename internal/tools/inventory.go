@@ -21,15 +21,12 @@ type ListInventoryInput struct {
 
 func (s *Server) listInventory(ctx context.Context, ident armo.Identity, in ListInventoryInput) (QueryResult, error) {
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, s.Cfg.DefaultPageSize, s.Cfg.MaxPageSize)
-	resp, err := s.Client.List(ctx, ident, armo.ListRequest{Path: "/inventory/list", PageNum: pageNum, PageSize: pageSize})
+	req := armo.ListRequest{Path: "/inventory/list", PageNum: pageNum, PageSize: pageSize}
+	resp, err := s.Client.List(ctx, ident, req)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, note, err := project(resp.Items, in.Fields, in.Full, inventorySummaryFields)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
+	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, inventorySummaryFields)
 }
 
 func (s *Server) ListInventory(ctx context.Context, req *mcp.CallToolRequest, in ListInventoryInput) (*mcp.CallToolResult, QueryResult, error) {

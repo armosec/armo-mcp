@@ -147,7 +147,7 @@ pick only the fields it needs, and take an optional `account`.
 | Tool | Returns |
 |---|---|
 | `query_vulnerabilities` | CVE findings, filtered by severity, CVE, in use, exploitable, cluster, namespace or workload |
-| `query_workload_vulnerabilities` | the CVEs of each workload, one row per workload and CVE, paged over workloads |
+| `query_workload_vulnerabilities` | per workload: CVE counts by severity and the worst CVEs, paged over workloads; every CVE on request |
 | `query_images` | container images with vulnerability counts |
 | `query_posture` | Kubernetes posture controls, by framework |
 | `query_cloud_posture` | cloud misconfiguration findings (CSPM) |

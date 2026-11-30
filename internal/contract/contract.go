@@ -73,6 +73,32 @@ func (e Enum) lookup(in string) (string, bool) {
 	return "", false
 }
 
+// ignoreCase is the backend's opt-in case-insensitive exact match. It works on
+// the Postgres-backed endpoints (vulnerabilities, workloads, posture, cloud
+// posture; measured on dev). It does not work on /runtime/incidents.
+const ignoreCase = "|equal&ignorecase"
+
+// Name returns a free-text name filter (cluster, namespace, workload, framework)
+// that matches whatever letter case the caller used. A comma separates several
+// names; the flag goes on each one, because the backend reads it per value.
+//
+// "|" starts a backend match operator. No name contains one, and an unknown
+// operator is a backend 500, so it is rejected here. param names the tool
+// parameter in the error.
+func Name(param, in string) (string, error) {
+	if strings.Contains(in, "|") {
+		return "", fmt.Errorf("invalid %s %q: a name must not contain \"|\"", param, in)
+	}
+	parts := strings.Split(in, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p+ignoreCase)
+		}
+	}
+	return strings.Join(out, ","), nil
+}
+
 // VulnWorkloadKind returns a workload kind as /vulnerability_v2 stores it: lower
 // case ("deployment"). The set is open (any Kubernetes kind), so it is not an Enum.
 func VulnWorkloadKind(in string) string {

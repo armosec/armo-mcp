@@ -311,3 +311,183 @@ func TestVulnWorkloadKindIsLowerCase(t *testing.T) {
 		t.Errorf("kind %q matched %d workloads: the backend no longer matches case-sensitively", title, n)
 	}
 }
+
+// nameChecks are the free-text name filters the tools send through contract.Name.
+// field is the filter name, key the row field holding a stored value for it.
+var nameChecks = []struct {
+	path  string
+	field string
+	key   string
+	scope func(t *testing.T, e env) map[string]any
+}{
+	{path: "/vulnerability_v2/workload/list", field: "cluster", key: "cluster"},
+	{path: "/vulnerability_v2/workload/list", field: "namespace", key: "namespace"},
+	{path: "/vulnerability_v2/workload/list", field: "workload", key: "name"},
+	{path: "/vulnerability_v2/vulnerability/list", field: "cluster", key: "cluster"},
+	{path: "/vulnerability_v2/vulnerability/list", field: "namespace", key: "namespace"},
+	{path: "/posture/controls", field: "frameworkName", key: "frameworkName", scope: func(*testing.T, env) map[string]any { return map[string]any{"isLastScan": "1"} }},
+	{path: "/cloudposture/controls", field: "frameworkName", key: "frameworkName", scope: cloudReportScope},
+}
+
+// contract.Name must match a stored name whatever its letter case, on every
+// endpoint whose tool uses it. Stored values are read from the workload list
+// (for the vulnerability list, whose rows are CVEs) or from the endpoint itself.
+func TestNamesMatchInAnyLetterCase(t *testing.T) {
+	e := loadEnv(t)
+	for _, c := range nameChecks {
+		t.Run(c.path+" "+c.field, func(t *testing.T) {
+			var scope map[string]any
+			if c.scope != nil {
+				scope = c.scope(t, e)
+			}
+			source := c.path
+			if strings.HasSuffix(c.path, "/vulnerability/list") {
+				source = "/vulnerability_v2/workload/list"
+			}
+			req := armo.ListRequest{Path: source, PageSize: 50}
+			if source == c.path && scope != nil {
+				req.InnerFilters = []map[string]any{scope}
+			}
+			resp, err := e.list(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, raw := range resp.Items {
+				var row map[string]any
+				_ = json.Unmarshal(raw, &row)
+				stored, _ := row[c.key].(string)
+				if stored == "" || otherCase(stored) == stored || strings.ContainsAny(stored, ",|") {
+					continue
+				}
+				exact := e.total(t, c.path, merge(scope, map[string]any{c.field: stored}))
+				if exact == 0 {
+					continue // a workload with no findings; try another row
+				}
+				if n := e.total(t, c.path, merge(scope, map[string]any{c.field: otherCase(stored)})); n != 0 {
+					t.Logf("the backend now matches %s without the flag (%d rows)", c.field, n)
+				}
+				name, err := contract.Name(c.field, otherCase(stored))
+				if err != nil {
+					t.Fatal("contract.Name rejected a stored name")
+				}
+				if n := e.total(t, c.path, merge(scope, map[string]any{c.field: name})); n != exact {
+					t.Errorf("contract.Name in another letter case matched %d rows, the stored name matches %d", n, exact)
+				}
+				return
+			}
+			t.Skip("no usable stored name in this account")
+		})
+	}
+}
+
+// query_posture always sends isLastScan "1". It must select a strict subset on
+// an account with scan history, and never nothing.
+func TestPostureLatestScanFilter(t *testing.T) {
+	e := loadEnv(t)
+	all := e.total(t, "/posture/controls", nil)
+	latest := e.total(t, "/posture/controls", map[string]any{"isLastScan": "1"})
+	if all == 0 {
+		t.Skip("no posture data in this account")
+	}
+	if latest == 0 || latest > all {
+		t.Errorf("isLastScan=1 matched %d of %d control rows", latest, all)
+	}
+}
+
+// query_incidents shows the top-level status. It must exist on incident rows.
+func TestIncidentRowsCarryStatus(t *testing.T) {
+	e := loadEnv(t)
+	resp, err := e.list(armo.ListRequest{Path: "/runtime/incidents", PageSize: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Items) == 0 {
+		t.Skip("no incidents in this account")
+	}
+	var row map[string]any
+	_ = json.Unmarshal(resp.Items[0], &row)
+	if s, _ := row["status"].(string); s == "" {
+		t.Errorf("incident row has no top-level status")
+	}
+}
+
+// The per-workload summary of query_workload_vulnerabilities takes its CVE
+// counts from severityStats on the workload row, and its top CVEs from the
+// vulnerability list sorted worst first. Both are checked here.
+func TestWorkloadRowsCarryCVEsPerSeverity(t *testing.T) {
+	e := loadEnv(t)
+	resp, err := e.list(armo.ListRequest{Path: "/vulnerability_v2/workload/list", Extra: map[string]any{"orderBy": "criticalCount:desc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Items) == 0 {
+		t.Skip("no workloads in this account")
+	}
+	var row struct {
+		Cluster       string              `json:"cluster"`
+		Namespace     string              `json:"namespace"`
+		Name          string              `json:"name"`
+		SeverityStats map[string][]string `json:"severityStats"`
+	}
+	if err := json.Unmarshal(resp.Items[0], &row); err != nil {
+		t.Fatalf("workload row: %v", err)
+	}
+	if len(row.SeverityStats) == 0 {
+		t.Fatal("workload row has no severityStats")
+	}
+	for sev := range row.SeverityStats {
+		if _, err := contract.VulnSeverity.Normalize(sev); err != nil {
+			t.Errorf("severityStats key %q is not a known severity", sev)
+		}
+	}
+
+	// cves_by_severity is documented as not affected by the cve filter: the row of
+	// the same workload must list the same CVEs when the list is filtered by one.
+	distinct := func(stats map[string][]string) (n int, one string) {
+		for _, ids := range stats {
+			n += len(ids)
+			if len(ids) > 0 {
+				one = ids[0]
+			}
+		}
+		return n, one
+	}
+	all, cve := distinct(row.SeverityStats)
+	if cve != "" {
+		byCVE, err := e.list(armo.ListRequest{Path: "/vulnerability_v2/workload/list", InnerFilters: []map[string]any{
+			{"cluster": row.Cluster, "namespace": row.Namespace, "workload": row.Name, "cveName": cve}}})
+		if err != nil {
+			t.Fatalf("workload list with a CVE filter: %v", err)
+		}
+		if len(byCVE.Items) == 0 {
+			t.Fatal("the workload is missing from its own CVE's workload list")
+		}
+		var filtered struct {
+			SeverityStats map[string][]string `json:"severityStats"`
+		}
+		_ = json.Unmarshal(byCVE.Items[0], &filtered)
+		if got, _ := distinct(filtered.SeverityStats); got != all {
+			t.Errorf("severityStats lists %d CVEs with a CVE filter and %d without: the row follows the filter", got, all)
+		}
+	}
+
+	vulns, err := e.list(armo.ListRequest{
+		Path: "/vulnerability_v2/vulnerability/list", PageSize: 30,
+		InnerFilters: []map[string]any{{"cluster": row.Cluster, "namespace": row.Namespace, "workload": row.Name}},
+		Extra:        map[string]any{"orderBy": "severityScore:desc,epssInfo.epss:desc"},
+	})
+	if err != nil {
+		t.Fatalf("sorted vulnerability list: %v", err)
+	}
+	last := -1.0
+	for i, raw := range vulns.Items {
+		var v struct {
+			SeverityScore float64 `json:"severityScore"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		if i > 0 && v.SeverityScore > last {
+			t.Fatalf("row %d has severityScore %v after %v: the list is not sorted worst first", i, v.SeverityScore, last)
+		}
+		last = v.SeverityScore
+	}
+}
