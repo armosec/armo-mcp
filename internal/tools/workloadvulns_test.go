@@ -191,3 +191,50 @@ func TestQueryWorkloadVulnerabilitiesDefaultFieldsOmitAccountWideCount(t *testin
 		t.Errorf("workloadsCount is account-wide and must not be on a per-workload row: %+v", out.Items[0])
 	}
 }
+
+// Unknown fields are judged across the whole fan-out: a field is missing only
+// when no finding of any workload has it, and a workload with no findings says nothing.
+func TestQueryWorkloadVulnerabilitiesReportsUnknownFields(t *testing.T) {
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.HasSuffix(r.URL.Path, "/workload/list") {
+			_, _ = io.WriteString(w, `{"response":[
+				{"cluster":"c","namespace":"n","kind":"deployment","name":"a"},
+				{"cluster":"c","namespace":"n","kind":"deployment","name":"b"},
+				{"cluster":"c","namespace":"n","kind":"deployment","name":"none"}],"total":{"value":3}}`)
+			return
+		}
+		switch {
+		case strings.Contains(string(b), `"workload":"a"`):
+			_, _ = io.WriteString(w, `{"response":[{"name":"CVE-1","severity":"High"}],"total":{"value":1}}`)
+		case strings.Contains(string(b), `"workload":"b"`):
+			_, _ = io.WriteString(w, `{"response":[{"name":"CVE-2","fixVersion":"1.2"}],"total":{"value":1}}`)
+		default:
+			_, _ = io.WriteString(w, `{"response":[],"total":{"value":0}}`)
+		}
+	})
+	defer closeFn()
+	ident := armo.Identity{CustomerGUID: "g", APIKey: "k"}
+
+	_, err := s.queryWorkloadVulnerabilities(context.Background(), ident, QueryWorkloadVulnInput{Fields: []string{"nosuchfield"}})
+	if err == nil || !strings.Contains(err.Error(), "nosuchfield") || !strings.Contains(err.Error(), "name") {
+		t.Errorf("all fields unknown: err = %v", err)
+	}
+
+	out, err := s.queryWorkloadVulnerabilities(context.Background(), ident, QueryWorkloadVulnInput{Fields: []string{"fixVersion", "nosuchfield"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Count != 2 || !strings.Contains(out.Note, "not present on any returned record: nosuchfield;") {
+		t.Errorf("count = %d, note = %q", out.Count, out.Note)
+	}
+
+	// fixVersion exists on one workload only: a real field, not reported.
+	out, err = s.queryWorkloadVulnerabilities(context.Background(), ident, QueryWorkloadVulnInput{Fields: []string{"fixVersion"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.Note, "not present") {
+		t.Errorf("note = %q", out.Note)
+	}
+}

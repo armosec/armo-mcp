@@ -26,11 +26,11 @@ func (s *Server) queryAttackChains(ctx context.Context, ident armo.Identity, in 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, err := shape.Project(resp.Items, effectiveFields(in.Fields, in.Full, attackChainsSummaryFields))
+	items, note, err := project(resp.Items, in.Fields, in.Full, attackChainsSummaryFields)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}, nil
+	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
 }
 
 func (s *Server) QueryAttackChains(ctx context.Context, req *mcp.CallToolRequest, in QueryAttackChainsInput) (*mcp.CallToolResult, QueryResult, error) {

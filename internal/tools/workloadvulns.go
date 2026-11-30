@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/armosec/armo-mcp/internal/armo"
+	"github.com/armosec/armo-mcp/internal/contract"
 	"github.com/armosec/armo-mcp/internal/shape"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -31,7 +32,7 @@ type QueryWorkloadVulnInput struct {
 	Namespace   string   `json:"namespace,omitempty" jsonschema:"only workloads of this namespace"`
 	Kind        string   `json:"kind,omitempty" jsonschema:"only workloads of this kind, for example deployment"`
 	Workload    string   `json:"workload,omitempty" jsonschema:"only the workload with this name"`
-	Severity    string   `json:"severity,omitempty" jsonschema:"only CVEs of this severity: Critical, High, Medium, or Low"`
+	Severity    string   `json:"severity,omitempty" jsonschema:"only CVEs of this severity: Critical, High, Medium, Low, Negligible or Unknown, in any letter case; a comma-separated list matches any of them"`
 	CVE         string   `json:"cve,omitempty" jsonschema:"only this CVE, for example CVE-2024-1234"`
 	InUse       *bool    `json:"in_use,omitempty" jsonschema:"true: only CVEs whose package is loaded at runtime in some workload of the account; false: only the rest. Account-wide, not per-workload: a workload that never ran with relevancy data still matches when another workload loads the same package version"`
 	Exploitable *bool    `json:"exploitable,omitempty" jsonschema:"true: only CVEs that are known exploited (CISA KEV) or highly likely to be (EPSS 0.10 or more); false: only the rest"`
@@ -52,6 +53,11 @@ type workloadRef struct {
 // Total counts workloads, not rows; Count is the rows on this page.
 func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput) (QueryResult, error) {
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, workloadVulnsDefaultSize, workloadVulnsMaxPageSize)
+
+	// Check the severity once, before any backend call: every per-workload request reuses it.
+	if _, err := contract.VulnSeverity.Normalize(in.Severity); err != nil {
+		return QueryResult{}, err
+	}
 
 	// The backend's default order is unstable across pages (workloads repeat or go missing), so sort on the unique key.
 	wlReq := armo.ListRequest{Path: "/vulnerability_v2/workload/list", PageNum: pageNum, PageSize: pageSize, Extra: map[string]any{"orderBy": "resourceHash:asc"}}
@@ -78,6 +84,7 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 	}
 	perWorkload := make([][]map[string]any, len(workloads))
 	truncated := make([]bool, len(workloads))
+	checks := make([]fieldCheck, len(workloads))
 	errs := make([]error, len(workloads))
 	sem := make(chan struct{}, workloadVulnsConcurrency)
 	var wg sync.WaitGroup
@@ -87,7 +94,7 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			perWorkload[i], truncated[i], errs[i] = s.workloadCVEs(ctx, ident, in, w, fields)
+			perWorkload[i], truncated[i], checks[i], errs[i] = s.workloadCVEs(ctx, ident, in, w, fields)
 		}(i, w)
 	}
 	wg.Wait()
@@ -95,6 +102,10 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 		if e != nil {
 			return QueryResult{}, e
 		}
+	}
+	fieldNote, err := missingFields(in.Fields, checks)
+	if err != nil {
+		return QueryResult{}, err
 	}
 
 	items := []map[string]any{}
@@ -110,25 +121,94 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 	}
 	res := QueryResult{Total: wlResp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}
 	res.Note = workloadVulnNote(len(workloads), empty, cut)
+	if fieldNote != "" {
+		res.Note += "; " + fieldNote
+	}
 	return res, nil
 }
 
+// fieldCheck is what one workload's findings say about the caller's fields.
+type fieldCheck struct {
+	// checked is false when the workload had no findings, which says nothing about field names.
+	checked   bool
+	unknown   []string
+	available []string
+}
+
+// missingFields applies the rule of project across the fan-out: a requested
+// field counts as missing only when no finding of any workload on the page has
+// it. All missing is an error, some missing is a note.
+func missingFields(requested []string, checks []fieldCheck) (string, error) {
+	if len(requested) == 0 {
+		return "", nil
+	}
+	missing := map[string]bool{}
+	for _, f := range requested {
+		missing[f] = true
+	}
+	var available []string
+	any := false
+	for _, c := range checks {
+		if !c.checked {
+			continue
+		}
+		any = true
+		if available == nil {
+			available = c.available
+		}
+		absent := map[string]bool{}
+		for _, f := range c.unknown {
+			absent[f] = true
+		}
+		for f := range missing {
+			if !absent[f] {
+				delete(missing, f)
+			}
+		}
+	}
+	if !any || len(missing) == 0 {
+		return "", nil
+	}
+	var names []string
+	for _, f := range requested {
+		if missing[f] {
+			names = append(names, f)
+		}
+	}
+	msg := fmt.Sprintf("fields not present on any returned record: %s; top-level fields these records have: %s (use dotted paths for nested fields)",
+		strings.Join(names, ", "), strings.Join(available, ", "))
+	if len(names) == len(requested) {
+		return "", fmt.Errorf("%s", msg)
+	}
+	return msg, nil
+}
+
 // workloadCVEs returns the matching CVEs of one workload, one row per CVE, and whether more existed than were kept.
-func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput, w workloadRef, fields []string) ([]map[string]any, bool, error) {
-	f := vulnFilter(QueryVulnInput{
+func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in QueryWorkloadVulnInput, w workloadRef, fields []string) ([]map[string]any, bool, fieldCheck, error) {
+	var check fieldCheck
+	f, err := vulnFilter(QueryVulnInput{
 		Cluster: w.Cluster, Namespace: w.Namespace, Workload: w.Name, Kind: w.Kind,
 		Severity: in.Severity, CVE: in.CVE, InUse: in.InUse, Exploitable: in.Exploitable,
 	})
+	if err != nil {
+		return nil, false, check, err
+	}
 	resp, err := s.Client.List(ctx, ident, armo.ListRequest{
 		Path: "/vulnerability_v2/vulnerability/list", PageNum: 0, PageSize: workloadVulnsMaxPerWorkload,
 		InnerFilters: []map[string]any{f},
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("workload %s/%s: %w", w.Namespace, w.Name, err)
+		return nil, false, check, fmt.Errorf("workload %s/%s: %w", w.Namespace, w.Name, err)
+	}
+	if len(in.Fields) > 0 && len(resp.Items) > 0 {
+		check.checked = true
+		if check.unknown, check.available, err = shape.Unknown(resp.Items, in.Fields); err != nil {
+			return nil, false, check, err
+		}
 	}
 	items, err := shape.Project(resp.Items, fields)
 	if err != nil {
-		return nil, false, err
+		return nil, false, check, err
 	}
 	rows := make([]map[string]any, 0, len(items))
 	seen := map[any]bool{}
@@ -146,7 +226,7 @@ func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in Query
 		}
 		rows = append(rows, row)
 	}
-	return rows, resp.Total > len(resp.Items), nil
+	return rows, resp.Total > len(resp.Items), check, nil
 }
 
 func workloadFilter(in QueryWorkloadVulnInput) map[string]any {
@@ -154,11 +234,11 @@ func workloadFilter(in QueryWorkloadVulnInput) map[string]any {
 	for k, v := range map[string]string{
 		"cluster":   in.Cluster,
 		"namespace": in.Namespace,
-		"kind":      strings.ToLower(in.Kind),
+		"kind":      contract.VulnWorkloadKind(in.Kind),
 		"workload":  in.Workload, // the list filters on "workload"; its "name" key is the CVE name
 		// The workload list joins the CVE table, so with a CVE set the page holds only workloads
 		// that have it and the fan-out skips the rest (measured on dev: CVE-2024-1086 -> 2 of 184 workloads).
-		"cveName": in.CVE,
+		"cveName": contract.VulnName(in.CVE),
 	} {
 		if v != "" {
 			f[k] = v

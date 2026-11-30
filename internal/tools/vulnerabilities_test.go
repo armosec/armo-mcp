@@ -112,7 +112,11 @@ func TestQueryVulnerabilitiesWorkloadScopeFilters(t *testing.T) {
 
 func TestVulnFilterExploitableTrueSendsBothLabels(t *testing.T) {
 	yes := true
-	if got := vulnFilter(QueryVulnInput{Exploitable: &yes})["exploitable"]; got != "Known Exploited,High Likelihood" {
+	f, err := vulnFilter(QueryVulnInput{Exploitable: &yes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f["exploitable"]; got != "Known Exploited,High Likelihood" {
 		t.Errorf("exploitable=true sent %v", got)
 	}
 }

@@ -2,9 +2,9 @@ package tools
 
 import (
 	"context"
-	"strings"
 
 	"github.com/armosec/armo-mcp/internal/armo"
+	"github.com/armosec/armo-mcp/internal/contract"
 	"github.com/armosec/armo-mcp/internal/shape"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -14,7 +14,7 @@ var cloudAccountsSummaryFields = []string{"accountName", "accountID", "cloudAcco
 
 type ListCloudAccountsInput struct {
 	AccountInput
-	Provider string   `json:"provider,omitempty" jsonschema:"filter by cloud provider: aws, azure, or gcp (lowercase)"`
+	Provider string   `json:"provider,omitempty" jsonschema:"filter by cloud provider: aws, azure or gcp, in any letter case"`
 	Page     int      `json:"page,omitempty" jsonschema:"1-based page number (default 1)"`
 	PageSize int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
 	Fields   []string `json:"fields,omitempty" jsonschema:"dotted field paths to include; omit for the summary projection"`
@@ -24,18 +24,22 @@ type ListCloudAccountsInput struct {
 func (s *Server) listCloudAccounts(ctx context.Context, ident armo.Identity, in ListCloudAccountsInput) (QueryResult, error) {
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, s.Cfg.DefaultPageSize, s.Cfg.MaxPageSize)
 	req := armo.ListRequest{Path: "/cloudposture/accounts", PageNum: pageNum, PageSize: pageSize}
-	if in.Provider != "" {
-		req.InnerFilters = []map[string]any{{"provider": strings.ToLower(in.Provider)}}
+	provider, err := contract.CloudProvider.Normalize(in.Provider)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	if provider != "" {
+		req.InnerFilters = []map[string]any{{"provider": provider}}
 	}
 	resp, err := s.Client.List(ctx, ident, req)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	items, err := shape.Project(resp.Items, effectiveFields(in.Fields, in.Full, cloudAccountsSummaryFields))
+	items, note, err := project(resp.Items, in.Fields, in.Full, cloudAccountsSummaryFields)
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items}, nil
+	return QueryResult{Total: resp.Total, Page: pageNum + 1, PageSize: pageSize, Count: len(items), Items: items, Note: note}, nil
 }
 
 func (s *Server) ListCloudAccounts(ctx context.Context, req *mcp.CallToolRequest, in ListCloudAccountsInput) (*mcp.CallToolResult, QueryResult, error) {
