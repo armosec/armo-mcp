@@ -14,13 +14,13 @@ import (
 // base is the filter the tool always sends (for example the latest posture
 // scan). filtered says whether the caller added filters of their own.
 func (s *Server) page(ctx context.Context, ident armo.Identity, req armo.ListRequest, resp *armo.ListResponse,
-	base map[string]any, filtered bool, fields []string, full bool, summary []string) (QueryResult, error) {
+	base map[string]any, filtered bool, fields []string, full bool, summary []string, names ...nameCheck) (QueryResult, error) {
 	items, note, err := project(resp.Items, fields, full, summary)
 	if err != nil {
 		return QueryResult{}, err
 	}
 	if len(items) == 0 {
-		note = s.emptyNote(ctx, ident, req, resp.Total, base, filtered)
+		note = s.emptyNote(ctx, ident, req, resp.Total, base, filtered, names...)
 	}
 	return QueryResult{Total: resp.Total, Page: req.PageNum + 1, PageSize: req.PageSize, Count: len(items), Items: items, Note: note}, nil
 }
@@ -31,7 +31,9 @@ func (s *Server) page(ctx context.Context, ident armo.Identity, req armo.ListReq
 // that case needs no extra call. A filtered query with no match costs one more
 // call, for the total without the caller's filters: it tells the assistant
 // whether the account has no such data or the filters exclude all of it.
-func (s *Server) emptyNote(ctx context.Context, ident armo.Identity, req armo.ListRequest, total int, base map[string]any, filtered bool) string {
+// When data exists, each name the caller filtered on is also checked against
+// the names the account has (see unknownNames).
+func (s *Server) emptyNote(ctx context.Context, ident armo.Identity, req armo.ListRequest, total int, base map[string]any, filtered bool, names ...nameCheck) string {
 	if total > 0 {
 		last := (total + req.PageSize - 1) / req.PageSize
 		return fmt.Sprintf("page %d is past the end: %d items match and the last page is %d (page_size %d)", req.PageNum+1, total, last, req.PageSize)
@@ -51,5 +53,9 @@ func (s *Server) emptyNote(ctx context.Context, ident armo.Identity, req armo.Li
 	if resp.Total == 0 {
 		return "no items match, and there are none without the filters either: this account has no data of this kind"
 	}
-	return fmt.Sprintf("no items match these filters, but %d items exist without them. If that is unexpected, check each filter value (a name must be the one ARMO stores) or drop filters one at a time", resp.Total)
+	note := fmt.Sprintf("no items match these filters, but %d items exist without them. If that is unexpected, check each filter value (a name must be the one ARMO stores) or drop filters one at a time", resp.Total)
+	if unknown := s.unknownNames(ctx, ident, names); unknown != "" {
+		note += ". " + unknown
+	}
+	return note
 }

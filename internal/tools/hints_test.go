@@ -37,8 +37,9 @@ func TestZeroResultsWithFiltersSaysWhatExistsWithoutThem(t *testing.T) {
 	if !strings.Contains(out.Note, "500 items exist without them") {
 		t.Errorf("note = %q", out.Note)
 	}
-	if len(calls) != 2 || calls[1]["innerFilters"] != nil || calls[1]["pageSize"] != float64(1) {
-		t.Errorf("want one extra unfiltered call of one row, calls = %v", calls)
+	// The third call is the name lookup for the cluster the caller gave (names_test.go).
+	if len(calls) != 3 || calls[1]["innerFilters"] != nil || calls[1]["pageSize"] != float64(1) {
+		t.Errorf("want one unfiltered call of one row and one name lookup, calls = %v", calls)
 	}
 }
 

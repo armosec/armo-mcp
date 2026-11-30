@@ -38,7 +38,8 @@ func (s *Server) queryPosture(ctx context.Context, ident armo.Identity, in Query
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return s.page(ctx, ident, req, resp, latestScan, in.Framework != "", in.Fields, in.Full, postureSummaryFields)
+	return s.page(ctx, ident, req, resp, latestScan, in.Framework != "", in.Fields, in.Full, postureSummaryFields,
+		nameCheck{Param: "framework", Value: in.Framework, Path: "/uniqueValues/posture/controls", Field: "frameworkName", Base: latestScan})
 }
 
 func (s *Server) QueryPosture(ctx context.Context, req *mcp.CallToolRequest, in QueryPostureInput) (*mcp.CallToolResult, QueryResult, error) {

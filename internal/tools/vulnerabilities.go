@@ -44,7 +44,7 @@ func (s *Server) queryVulnerabilities(ctx context.Context, ident armo.Identity, 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, vulnSummaryFields)
+	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, vulnSummaryFields, vulnNameChecks(in.Cluster, in.Namespace)...)
 }
 
 // vulnFilter builds one innerFilters entry; the backend ANDs the keys of an entry.
