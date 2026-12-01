@@ -154,7 +154,7 @@ func (s *Server) queryWorkloadVulnerabilities(ctx context.Context, ident armo.Id
 	}
 	if len(workloads) == 0 {
 		// No workload on the page: say whether the page is past the end or the workload filters match nothing.
-		if n := s.emptyNote(ctx, ident, wlReq, wlResp.Total, nil, len(wlReq.InnerFilters) > 0, vulnNameChecks(in.Cluster, in.Namespace)...); n != "" {
+		if n := s.emptyNote(ctx, ident, wlReq, wlResp.Total, nil, len(wlReq.InnerFilters) > 0, vulnNameChecks(in.Cluster, in.Namespace, in.Kind)...); n != "" {
 			res.Note = n
 		}
 	}

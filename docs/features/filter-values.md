@@ -47,6 +47,16 @@ The valid values per tool:
 `Dismissed`, `Resolved`). `attributes.incidentStatus` is an internal processing state and is
 not in the summary.
 
+Three summaries follow what the backend returns:
+
+| Tool | Summary | Why |
+|---|---|---|
+| `query_vulnerabilities` | includes `componentInfo.name` and `componentInfo.version` | The backend returns one row per CVE and package. Without the package, two rows of one CVE look the same. |
+| `query_incidents` | includes `incidentSeverity`, `descriptiveName` and the workload (`workloadNamespace`, `workloadName`, `workloadKind`); leaves out `kind` and `signature` | On live data `kind` and `signature` hold only empty values. |
+| `query_attack_chains` | `attackChainID` identifies a chain; `guid` is left out | The backend fills `guid` with the account's ID, the same on every row. |
+
+`fields` or `full` still return any of the fields left out.
+
 ## Empty results
 
 An empty page always says why, in the result's `note`:
@@ -76,8 +86,16 @@ it has: `This account has no cluster named "prod-us"; its cluster values are: pr
 - The lookup asks for 100 values. A list that long may be cut short, so the server then says
   nothing: a name missing from a partial list may still exist.
 - The note lists at most 30 names and says how many more there are.
-- Not covered: `workload` (an account has too many workload names for one list) and
-  `framework` on `query_cloud_posture` (the backend's lookup for that field answers 400).
+- Not covered: `workload` (an account has too many workload names for one list).
+- Two parameters get a fixed sentence instead of a lookup, whenever the caller set them
+  and the filters matched nothing. It costs no backend call and does not say the value is
+  wrong:
+  - `kind` on the CVE tools: example kinds (Deployment, StatefulSet, DaemonSet, CronJob,
+    Job, Pod). Any Kubernetes kind is valid, custom ones included, so `kind` is not a
+    fixed list and an unknown one is not an error.
+  - `framework` on `query_cloud_posture`: points to `query_cloud_compliance`, which
+    returns the cloud framework names the account has (the backend's lookup for that
+    field answers 400).
 
 ## Errors
 
@@ -91,6 +109,7 @@ workload).
 |---|---|
 | 400 | A filter or paging value is not accepted: check the values or use fewer filters. |
 | 401 | The sign-in or access key is invalid or expired: reconnect, then retry. |
+| 402 | The account's trial has ended or its plan does not cover this data: the arguments are not the problem; pass another account or contact ARMO. |
 | 403 | This user or key may not read this data in this account: do not retry as is. |
 | 404 | This data is not served here: retrying will not help. |
 | 429 | Rate limited: wait a few seconds, retry with fewer calls. |

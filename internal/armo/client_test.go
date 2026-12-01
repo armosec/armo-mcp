@@ -429,6 +429,7 @@ func TestErrorsAreWordedForTheCaller(t *testing.T) {
 	ident := Identity{CustomerGUID: "secret-guid", APIKey: "k"}
 	for code, want := range map[int]string{
 		400: "Check the filter values",
+		402: "The arguments are not the problem",
 		404: "Retrying will not help",
 		429: "wait a few seconds",
 		502: "Retry once",

@@ -10,7 +10,9 @@ import (
 
 // Field names verified against live cadashboardbe /attackchains (2026-07-22).
 // The endpoint nests the array under response.attackChains (see ResponseKey).
-var attackChainsSummaryFields = []string{"name", "guid", "attackChainID", "clusterName", "status", "uiStatus", "description", "creationTime"}
+// attackChainID identifies a chain. guid is left out: the backend fills it with
+// the account's ID, the same on every row.
+var attackChainsSummaryFields = []string{"name", "attackChainID", "clusterName", "status", "uiStatus", "description", "creationTime"}
 
 // The backend computes each chain on request: about 0.25 s per row on dev
 // (10 rows 2.9 s, 25 rows 6.7 s) and 100 rows pass the 30 s timeout.

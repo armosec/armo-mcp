@@ -148,3 +148,53 @@ func TestLongNameListIsCut(t *testing.T) {
 		t.Errorf("note = %q", out.Note)
 	}
 }
+
+// kind cannot be listed or checked (any Kubernetes kind is valid), so a miss
+// gets example kinds and costs no lookup.
+func TestKindMissGetsExampleKindsWithoutALookup(t *testing.T) {
+	var lookups []map[string]any
+	s, closeFn := newTestServer(t, namesBackend(uniqueOf("prod-eu"), &lookups))
+	defer closeFn()
+	out, err := s.queryVulnerabilities(context.Background(), testIdent, QueryVulnInput{Kind: "deployement"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Note, "kind takes a Kubernetes workload kind, for example Deployment") {
+		t.Errorf("note = %q", out.Note)
+	}
+	if strings.Contains(out.Note, "This account has no kind") || len(lookups) != 0 {
+		t.Errorf("a kind must not be called unknown or looked up: note = %q, lookups = %v", out.Note, lookups)
+	}
+	// No kind given: no hint.
+	out, err = s.queryVulnerabilities(context.Background(), testIdent, QueryVulnInput{Severity: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.Note, "kind takes") {
+		t.Errorf("note = %q", out.Note)
+	}
+}
+
+// The backend has no list of cloud framework names, so a miss points to the
+// tool that returns them.
+func TestCloudFrameworkMissPointsToTheFrameworkList(t *testing.T) {
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/cloudposture/accounts"):
+			_, _ = io.WriteString(w, `{"response":[{"cloudAccountGUID":"a1","reportGUID":"r1"}],"total":{"value":1}}`)
+		case strings.Contains(string(b), "frameworkName"):
+			_, _ = io.WriteString(w, `{"response":[],"total":{"value":0}}`)
+		default:
+			_, _ = io.WriteString(w, `{"response":[{"cloudControlName":"x"}],"total":{"value":9}}`)
+		}
+	})
+	defer closeFn()
+	out, err := s.queryCloudPosture(context.Background(), testIdent, QueryCloudPostureInput{Framework: "cis_9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Note, "9 items exist without them") || !strings.Contains(out.Note, "query_cloud_compliance lists the cloud framework names") {
+		t.Errorf("note = %q", out.Note)
+	}
+}

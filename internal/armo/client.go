@@ -305,6 +305,10 @@ func statusError(code int) error {
 		return &callerError{cause: errClientRequest, msg: "ARMO rejected this request (400): a filter or paging value is not accepted. Check the filter values, or retry with fewer filters"}
 	case code == http.StatusNotFound:
 		return &callerError{cause: errClientRequest, msg: "ARMO does not serve this data here (404). Retrying will not help"}
+	case code == http.StatusPaymentRequired:
+		// The backend answers 402 when the account's plan check fails (trial
+		// ended, or the account is blocked or limited). The arguments are fine.
+		return &callerError{cause: errClientRequest, msg: "ARMO does not serve this data for this account (402): its trial has ended or its plan does not cover it. The arguments are not the problem and retrying will not help: pass another account, or contact ARMO about the plan"}
 	case code == http.StatusTooManyRequests:
 		return &callerError{cause: errClientRequest, msg: "ARMO is rate limiting this account (429): wait a few seconds, then retry with fewer calls"}
 	case code >= 400 && code < 500:

@@ -71,7 +71,9 @@ func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return s.page(ctx, ident, req, resp, map[string]any{"reportGUID": reportScope}, severity != "" || in.Framework != "", in.Fields, in.Full, cloudPostureSummaryFields)
+	return s.page(ctx, ident, req, resp, map[string]any{"reportGUID": reportScope}, severity != "" || in.Framework != "", in.Fields, in.Full, cloudPostureSummaryFields,
+		// The backend has no list of cloud framework names for this route.
+		nameCheck{Param: "framework", Value: in.Framework, Hint: "query_cloud_compliance lists the cloud framework names this account has"})
 }
 
 // latestCloudReportGUIDs returns the current scan report GUID of every cloud

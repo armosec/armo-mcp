@@ -33,6 +33,9 @@ type nameCheck struct {
 	Path, Field string
 	// Base is the filter the tool always sends (for example the latest posture scan).
 	Base map[string]any
+	// Hint is used when the backend cannot list the names (Path is empty): a
+	// fixed sentence saying what the parameter takes or where its values are.
+	Hint string
 }
 
 // maxNamesInNote caps how many valid names one note lists.
@@ -55,6 +58,13 @@ func (s *Server) unknownNames(ctx context.Context, ident armo.Identity, checks [
 			}
 		}
 		if len(asked) == 0 {
+			continue
+		}
+		if c.Path == "" {
+			// Nothing to look up, so the hint does not claim the value is wrong.
+			if c.Hint != "" {
+				notes = append(notes, c.Hint)
+			}
 			continue
 		}
 		var base []map[string]any
@@ -96,11 +106,13 @@ func containsFold(list []string, v string) bool {
 
 // vulnNameChecks are the name parameters of the two vulnerability tools the
 // backend can list. Workload names are left out: an account has too many for
-// one list to hold them all.
-func vulnNameChecks(cluster, namespace string) []nameCheck {
+// one list to hold them all. kind gets a fixed hint: any Kubernetes kind is
+// valid, so it cannot be an enum, and the backend does not list it for MCP.
+func vulnNameChecks(cluster, namespace, kind string) []nameCheck {
 	const path = "/uniqueValues/vulnerability_v2/workload"
 	return []nameCheck{
 		{Param: "cluster", Value: cluster, Path: path, Field: "cluster"},
 		{Param: "namespace", Value: namespace, Path: path, Field: "namespace"},
+		{Param: "kind", Value: kind, Hint: "kind takes a Kubernetes workload kind, for example Deployment, StatefulSet, DaemonSet, CronJob, Job or Pod"},
 	}
 }

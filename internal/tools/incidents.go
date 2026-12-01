@@ -11,7 +11,8 @@ import (
 
 // status is the triage state a user sees (Open, Investigating, Dismissed, Resolved).
 // attributes.incidentStatus is the internal processing state ("completed") and is not shown.
-var incidentsSummaryFields = []string{"guid", "name", "kind", "status", "updatedTime", "clusterName", "signature"}
+// kind and signature are left out: on live data they hold only empty values.
+var incidentsSummaryFields = []string{"guid", "name", "descriptiveName", "incidentSeverity", "status", "clusterName", "workloadNamespace", "workloadName", "workloadKind", "updatedTime"}
 
 type QueryIncidentsInput struct {
 	AccountInput
