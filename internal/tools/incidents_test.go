@@ -15,7 +15,7 @@ func TestQueryIncidentsSeverityFilter(t *testing.T) {
 	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &gotBody)
-		_, _ = io.WriteString(w, `{"response":[{"name":"inc-1","kind":"exec","clusterName":"prod","secret":"x","status":"Open","attributes":{"incidentStatus":"completed","noise":"drop-me"}}],"total":{"value":2}}`)
+		_, _ = io.WriteString(w, `{"response":[{"name":"inc-1","kind":{"Group":"","Kind":"","Version":""},"signature":{"first_seen":"0001-01-01T00:00:00Z"},"incidentSeverity":"High","workloadName":"api","clusterName":"prod","secret":"x","status":"Open","attributes":{"incidentStatus":"completed","noise":"drop-me"}}],"total":{"value":2}}`)
 	})
 	defer closeFn()
 
@@ -40,6 +40,15 @@ func TestQueryIncidentsSeverityFilter(t *testing.T) {
 	}
 	if _, dropped := out.Items[0]["secret"]; dropped {
 		t.Errorf("summary should drop unlisted 'secret' field")
+	}
+	// kind and signature hold only empty values on live data; severity and the workload are shown.
+	for _, f := range []string{"kind", "signature"} {
+		if _, there := out.Items[0][f]; there {
+			t.Errorf("summary should not carry %q, got %+v", f, out.Items[0])
+		}
+	}
+	if out.Items[0]["incidentSeverity"] != "High" || out.Items[0]["workloadName"] != "api" {
+		t.Errorf("summary misses severity or workload: %+v", out.Items[0])
 	}
 	// The summary shows the triage status, not the internal processing state.
 	if out.Items[0]["status"] != "Open" {

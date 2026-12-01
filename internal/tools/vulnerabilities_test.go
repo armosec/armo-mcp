@@ -30,7 +30,7 @@ func TestQueryVulnerabilitiesSummaryProjection(t *testing.T) {
 	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &gotBody)
-		_, _ = io.WriteString(w, `{"response":[{"name":"CVE-1","severity":"Critical","id":"x","cvssInfo":{"noise":1},"epssInfo":{"epss":0.5,"percentile":0.9},"workloadsCount":3}],"total":{"value":7}}`)
+		_, _ = io.WriteString(w, `{"response":[{"name":"CVE-1","severity":"Critical","id":"x","cvssInfo":{"noise":1},"epssInfo":{"epss":0.5,"percentile":0.9},"workloadsCount":3,"componentInfo":{"name":"openssl","version":"1.1.1","pathsInfo":["drop"]}}],"total":{"value":7}}`)
 	})
 	defer closeFn()
 
@@ -64,6 +64,11 @@ func TestQueryVulnerabilitiesSummaryProjection(t *testing.T) {
 	}
 	if item["workloadsCount"] != float64(3) {
 		t.Errorf("workloadsCount = %v", item["workloadsCount"])
+	}
+	// One row per CVE and package: the package tells two rows of one CVE apart.
+	comp, _ := item["componentInfo"].(map[string]any)
+	if comp["name"] != "openssl" || comp["version"] != "1.1.1" || len(comp) != 2 {
+		t.Errorf("componentInfo = %+v, want only name and version", comp)
 	}
 }
 

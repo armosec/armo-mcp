@@ -14,7 +14,7 @@ func TestQueryAttackChainsNestedEnvelope(t *testing.T) {
 	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		// nested envelope: response.attackChains
-		_, _ = io.WriteString(w, `{"response":{"attackChains":[{"name":"chain-1","guid":"g1","clusterName":"prod","attackChainNodes":{"big":"drop"}}]},"total":{"value":28}}`)
+		_, _ = io.WriteString(w, `{"response":{"attackChains":[{"name":"chain-1","guid":"account-id","attackChainID":"c1","clusterName":"prod","attackChainNodes":{"big":"drop"}}]},"total":{"value":28}}`)
 	})
 	defer closeFn()
 
@@ -30,5 +30,9 @@ func TestQueryAttackChainsNestedEnvelope(t *testing.T) {
 	}
 	if _, dropped := out.Items[0]["attackChainNodes"]; dropped {
 		t.Errorf("summary should drop bulky 'attackChainNodes'")
+	}
+	// guid is the account's ID on every row; attackChainID identifies the chain.
+	if _, there := out.Items[0]["guid"]; there || out.Items[0]["attackChainID"] != "c1" {
+		t.Errorf("summary should carry attackChainID and not guid, got %+v", out.Items[0])
 	}
 }
