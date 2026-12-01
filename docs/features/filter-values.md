@@ -109,7 +109,7 @@ workload).
 |---|---|
 | 400 | A filter or paging value is not accepted: check the values or use fewer filters. |
 | 401 | The sign-in or access key is invalid or expired: reconnect, then retry. |
-| 402 | The account's trial has ended or its plan does not cover this data: the arguments are not the problem; pass another account or contact ARMO. |
+| 402 | The account's trial has ended, or the account is blocked or limited by its plan: the arguments are not the problem; pass another account or contact ARMO. |
 | 403 | This user or key may not read this data in this account: do not retry as is. |
 | 404 | This data is not served here: retrying will not help. |
 | 429 | Rate limited: wait a few seconds, retry with fewer calls. |
