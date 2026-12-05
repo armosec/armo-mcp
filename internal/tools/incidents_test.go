@@ -92,6 +92,13 @@ func TestQueryIncidentsFiltersAndWindow(t *testing.T) {
 	if gotBody["since"] != "2026-12-04T12:00:00Z" || gotBody["until"] != "2026-12-05T12:00:00Z" {
 		t.Errorf("since/until = %v / %v", gotBody["since"], gotBody["until"])
 	}
+	// Fractional seconds survive into the request.
+	if _, err := s.queryIncidents(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryIncidentsInput{Since: "2026-12-01T00:00:00.5Z", Until: "2026-12-01"}); err != nil {
+		t.Fatal(err)
+	}
+	if gotBody["since"] != "2026-12-01T00:00:00.5Z" || gotBody["until"] != "2026-12-01T23:59:59.999999999Z" {
+		t.Errorf("since/until = %v / %v", gotBody["since"], gotBody["until"])
+	}
 	// A window the caller chose carries no default note.
 	if out.Note != "" || out.Items[0]["incidentCategory"] != "Malware" || out.Items[0]["creationTimestamp"] == nil {
 		t.Errorf("out = %+v", out)

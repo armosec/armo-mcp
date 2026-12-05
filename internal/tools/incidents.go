@@ -43,7 +43,7 @@ func (s *Server) queryIncidents(ctx context.Context, ident armo.Identity, in Que
 		return QueryResult{}, err
 	}
 	req := armo.ListRequest{Path: "/runtime/incidents", PageNum: pageNum, PageSize: pageSize,
-		Extra: map[string]any{"since": win.From.Format(time.RFC3339), "until": win.To.Format(time.RFC3339)}}
+		Extra: map[string]any{"since": win.From.Format(time.RFC3339Nano), "until": win.To.Format(time.RFC3339Nano)}}
 
 	// Verified against live cadashboardbe (2026-07-21): /runtime/incidents filters by the
 	// "incidentSeverity" field via innerFilters with capitalized values (Critical/High/Medium/Low).

@@ -97,14 +97,14 @@ func parseLast(in string) (time.Duration, error) {
 }
 
 // parseTime reads a date or an RFC 3339 time. endOfDay moves a bare date to the
-// end of that day, so until "2026-12-01" includes the whole of December 1.
+// last instant of that day, so until "2026-12-01" includes the whole of December 1.
 func parseTime(param, in string, endOfDay bool) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, in); err == nil {
 		return t.UTC(), nil
 	}
 	if t, err := time.Parse(time.DateOnly, in); err == nil {
 		if endOfDay {
-			return t.Add(24*time.Hour - time.Second), nil
+			return t.Add(24*time.Hour - time.Nanosecond), nil
 		}
 		return t, nil
 	}

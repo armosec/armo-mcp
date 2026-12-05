@@ -21,7 +21,8 @@ func TestParseWindow(t *testing.T) {
 		{name: "last weeks", last: "2w", from: now.Add(-14 * day), to: now},
 		{name: "since date to now", since: "2026-12-01", from: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), to: now},
 		{name: "until date covers the day", since: "2026-11-01", until: "2026-11-30",
-			from: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), to: time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC)},
+			from: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), to: time.Date(2026, 11, 30, 23, 59, 59, 999999999, time.UTC)},
+		{name: "fractional seconds kept", since: "2026-12-01T00:00:00.5Z", from: time.Date(2026, 12, 1, 0, 0, 0, 500000000, time.UTC), to: now},
 		{name: "RFC 3339 with offset", since: "2026-12-01T10:00:00+02:00", from: time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC), to: now},
 		{name: "only until", until: "2026-12-01T00:00:00Z", from: time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC), to: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
 	}
