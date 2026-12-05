@@ -66,59 +66,47 @@ type QueryResult struct {
 	Note     string           `json:"note,omitempty" jsonschema:"a caveat about these results, when there is one"`
 }
 
-// Register wires every tool onto the given MCP server. Later tasks add more AddTool calls here.
+// Register wires every tool onto the given MCP server. Descriptions say which
+// questions a tool answers; what applies to all tools lives in Instructions.
 func (s *Server) Register(m *mcp.Server) {
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_vulnerabilities",
-		Description: "Query the caller's ARMO CVE findings. Read-only. Supports filters for severity, CVE, in-use, exploitable and workload scope (cluster, namespace, workload, kind), paging, and field selection. To list the CVEs of each workload, take workloads from list_inventory and call this once per workload with in_use/exploitable set as needed.",
-	}, s.QueryVulnerabilities)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_workload_vulnerabilities",
-		Description: "Vulnerabilities per workload. Read-only. By default one row per workload: its CVE counts by severity (cves_by_severity), how many findings match the filters (matching_findings) and its 5 worst matching CVEs (top_cves). Set all_cves to get one row per workload and CVE, worst first; that is large, so set workload or other filters with it. Pages over workloads (default 10, max 25 per call): keep calling with the next page until you have covered total workloads. Supports workload scope (cluster, namespace, kind, workload) and CVE filters (severity, cve, in_use, exploitable). With cve set, the pages hold only the workloads that have that CVE and total counts only those; \"which workloads have CVE-X\" is one call when total is 25 or less. Note: in_use and the isRelevant column are account-wide (the package is loaded in some workload), not per-workload.",
-	}, s.QueryWorkloadVulnerabilities)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_posture",
-		Description: "Query the caller's ARMO Kubernetes posture controls. Read-only. Supports framework filter, paging, and field selection.",
-	}, s.QueryPosture)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_incidents",
-		Description: "Query the caller's ARMO runtime incidents. Read-only. Supports severity filter, paging, and field selection.",
-	}, s.QueryIncidents)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_images",
-		Description: "Query the caller's ARMO container image inventory with vulnerability rollups. Read-only. Supports paging and field selection.",
-	}, s.QueryImages)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_risks",
-		Description: "Query the caller's ARMO security risks. Read-only. Supports severity filter, paging, and field selection.",
-	}, s.QueryRisks)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "list_inventory",
-		Description: "List the caller's ARMO asset inventory (workloads and cloud resources). Read-only. Supports paging and field selection.",
-	}, s.ListInventory)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "list_repositories",
-		Description: "List the caller's ARMO-connected source repositories with IaC/repository posture. Read-only. Supports paging and field selection.",
-	}, s.ListRepositories)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_attack_chains",
-		Description: "Query the caller's ARMO attack chains (attack paths toward sensitive assets). Read-only. Supports paging and field selection.",
-	}, s.QueryAttackChains)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "list_cloud_accounts",
-		Description: "List the caller's connected cloud accounts (CSPM) with posture rollups. Read-only. Supports provider filter, paging, field selection.",
-	}, s.ListCloudAccounts)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_cloud_posture",
-		Description: "Query the caller's cloud misconfiguration controls (CSPM). Read-only. Supports severity + framework filters, paging, field selection.",
-	}, s.QueryCloudPosture)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "query_cloud_compliance",
-		Description: "Query the caller's cloud compliance framework scores (CSPM). Read-only. Supports paging and field selection.",
-	}, s.QueryCloudCompliance)
-	mcp.AddTool(m, &mcp.Tool{
-		Name:        "list_accounts",
-		Description: "List the ARMO accounts the caller can query, with each account's name and customerGUID; active marks the account signed in to, which tools use by default. Pass a name or customerGUID as another tool's account parameter to query that account. Read-only.",
-	}, s.ListAccounts)
+	mcp.AddTool(m, readOnlyTool("query_vulnerabilities", "Query vulnerabilities (CVEs)",
+		"Answers: which CVEs affect my clusters, which are exploitable or loaded at runtime, which CVEs a workload has. One row per CVE finding. Filters: severity, cve, cluster, namespace, workload, kind, in_use, exploitable. For CVEs grouped per workload use query_workload_vulnerabilities."),
+		s.QueryVulnerabilities)
+	mcp.AddTool(m, readOnlyTool("query_workload_vulnerabilities", "Query vulnerabilities per workload",
+		"Answers: which workloads are most vulnerable, which workloads have CVE-X, what each workload's worst CVEs are. Default: one row per workload with CVE counts by severity and its 5 worst matching CVEs; all_cves gives one row per workload and CVE (large, so filter). Pages over workloads (default 10, max 25): keep paging until you cover total. With cve set, only workloads with that CVE are counted. in_use is account-wide, not per workload."),
+		s.QueryWorkloadVulnerabilities)
+	mcp.AddTool(m, readOnlyTool("query_posture", "Query Kubernetes posture",
+		"Answers: how my clusters score on a framework (NSA, MITRE, CIS...), which configuration controls fail and how many resources each affects. Latest scan of each cluster only. Filter: framework."),
+		s.QueryPosture)
+	mcp.AddTool(m, readOnlyTool("query_incidents", "Query runtime incidents",
+		"Answers: what suspicious behavior the in-cluster sensor detected, which incidents are open and how severe they are. Filter: severity."),
+		s.QueryIncidents)
+	mcp.AddTool(m, readOnlyTool("query_images", "Query container images",
+		"Answers: which container images run in my clusters and how many CVEs of each severity each image has."),
+		s.QueryImages)
+	mcp.AddTool(m, readOnlyTool("query_risks", "Query security risks",
+		"Answers: what to fix first. Risks are ARMO's prioritized issues, combining CVEs, misconfigurations and exposure. Filter: severity."),
+		s.QueryRisks)
+	mcp.AddTool(m, readOnlyTool("list_inventory", "List assets",
+		"Answers: which workloads and cloud resources ARMO sees, by kind, cluster and namespace."),
+		s.ListInventory)
+	mcp.AddTool(m, readOnlyTool("list_repositories", "List code repositories",
+		"Answers: which source repositories are connected to ARMO and how their IaC and repository posture scores."),
+		s.ListRepositories)
+	mcp.AddTool(m, readOnlyTool("query_attack_chains", "Query attack chains",
+		"Answers: how an attacker could get from an exposed workload to sensitive assets, and which chains to break first. Slow per row: default 10, max 25 per page."),
+		s.QueryAttackChains)
+	mcp.AddTool(m, readOnlyTool("list_cloud_accounts", "List cloud accounts",
+		"Answers: which AWS, Azure and GCP accounts are connected and how their cloud posture scores. Filter: provider."),
+		s.ListCloudAccounts)
+	mcp.AddTool(m, readOnlyTool("query_cloud_posture", "Query cloud posture",
+		"Answers: which cloud controls fail, how severe they are and how many resources each affects, across the latest scan of every cloud account. Filters: severity, framework."),
+		s.QueryCloudPosture)
+	mcp.AddTool(m, readOnlyTool("query_cloud_compliance", "Query cloud compliance",
+		"Answers: how each cloud account scores on each compliance framework (CIS, SOC 2, NIST...)."),
+		s.QueryCloudCompliance)
+	mcp.AddTool(m, readOnlyTool("list_accounts", "List ARMO accounts",
+		"Answers: which ARMO accounts the user can read. Gives each account's name and customerGUID; active marks the signed-in account, which other tools use by default. Pass a name or customerGUID as another tool's account parameter."),
+		s.ListAccounts)
 	s.registerResources(m)
 }
