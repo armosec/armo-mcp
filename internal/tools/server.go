@@ -3,6 +3,7 @@ package tools
 import (
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/armosec/armo-mcp/internal/armo"
 	"github.com/armosec/armo-mcp/internal/auth"
@@ -29,6 +30,8 @@ type Server struct {
 	// Accounts caches each OAuth token's account list with names. Nil looks
 	// the list up on every call.
 	Accounts *cache.Cache[[]armo.Account]
+	// Now returns the current time, for time windows. Nil means time.Now; tests set it.
+	Now func() time.Time
 
 	// Name-lookup state, set up on first use: token hashes whose lookup failed
 	// recently, and the lookups in flight.
@@ -78,11 +81,11 @@ func (s *Server) Register(m *mcp.Server) {
 	}, s.QueryWorkloadVulnerabilities)
 	mcp.AddTool(m, &mcp.Tool{
 		Name:        "query_posture",
-		Description: "Query the caller's ARMO Kubernetes posture controls. Read-only. Supports framework filter, paging, and field selection.",
+		Description: "Query the caller's ARMO Kubernetes posture controls, failed first. Read-only. Supports framework and status filters, paging, and field selection.",
 	}, s.QueryPosture)
 	mcp.AddTool(m, &mcp.Tool{
 		Name:        "query_incidents",
-		Description: "Query the caller's ARMO runtime incidents. Read-only. Supports severity filter, paging, and field selection.",
+		Description: "Query the caller's ARMO runtime incidents, newest first, from the last 7 days unless a time window is given. Read-only. Supports severity, status, cluster, namespace, category and time filters, paging, and field selection.",
 	}, s.QueryIncidents)
 	mcp.AddTool(m, &mcp.Tool{
 		Name:        "query_images",
@@ -121,4 +124,11 @@ func (s *Server) Register(m *mcp.Server) {
 		Description: "List the ARMO accounts the caller can query, with each account's name and customerGUID; active marks the account signed in to, which tools use by default. Pass a name or customerGUID as another tool's account parameter to query that account. Read-only.",
 	}, s.ListAccounts)
 	s.registerResources(m)
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }

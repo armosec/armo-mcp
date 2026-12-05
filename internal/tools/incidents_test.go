@@ -3,9 +3,12 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/armosec/armo-mcp/internal/armo"
 )
@@ -56,5 +59,83 @@ func TestQueryIncidentsSeverityFilter(t *testing.T) {
 	}
 	if _, has := out.Items[0]["attributes"]; has {
 		t.Errorf("summary must not carry attributes.incidentStatus: %v", out.Items[0])
+	}
+}
+
+func TestQueryIncidentsFiltersAndWindow(t *testing.T) {
+	var gotBody map[string]any
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &gotBody)
+		_, _ = io.WriteString(w, `{"response":[{"guid":"i1","status":"Open","incidentCategory":"Malware","creationTimestamp":"2026-12-05T08:00:00Z"}],"total":{"value":1}}`)
+	})
+	defer closeFn()
+	s.Now = func() time.Time { return time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC) }
+
+	out, err := s.queryIncidents(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryIncidentsInput{
+		Status: "open,investigating", Cluster: " prod-eu ", Namespace: "default", Category: "Malware,Defense Evasion", Last: "24h",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := gotBody["innerFilters"].([]any)[0].(map[string]any)
+	want := map[string]any{"status": "Open,Investigating", "clusterName": "prod-eu", "workloadNamespace": "default", "incidentCategory": "Malware,Defense Evasion"}
+	for k, v := range want {
+		if f[k] != v {
+			t.Errorf("innerFilters[%s] = %v, want %v (all: %v)", k, f[k], v, f)
+		}
+	}
+	// No ignorecase flag: MongoDB drops it on an exact match.
+	if strings.Contains(fmt.Sprint(f), "ignorecase") {
+		t.Errorf("incidents must not send the ignorecase flag: %v", f)
+	}
+	if gotBody["since"] != "2026-12-04T12:00:00Z" || gotBody["until"] != "2026-12-05T12:00:00Z" {
+		t.Errorf("since/until = %v / %v", gotBody["since"], gotBody["until"])
+	}
+	// A window the caller chose carries no default note.
+	if out.Note != "" || out.Items[0]["incidentCategory"] != "Malware" || out.Items[0]["creationTimestamp"] == nil {
+		t.Errorf("out = %+v", out)
+	}
+}
+
+func TestQueryIncidentsDefaultWindowNote(t *testing.T) {
+	var gotBody map[string]any
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &gotBody)
+		_, _ = io.WriteString(w, `{"response":[{"guid":"i1"}],"total":{"value":1}}`)
+	})
+	defer closeFn()
+	s.Now = func() time.Time { return time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC) }
+
+	out, err := s.queryIncidents(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, QueryIncidentsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotBody["since"] != "2026-11-28T12:00:00Z" {
+		t.Errorf("since = %v, want 7 days back", gotBody["since"])
+	}
+	if _, has := gotBody["innerFilters"]; has {
+		t.Errorf("no caller filters, so no innerFilters: %v", gotBody)
+	}
+	if !strings.Contains(out.Note, "last 7 days") || !strings.Contains(out.Note, "2026-11-28T12:00:00Z") {
+		t.Errorf("note = %q", out.Note)
+	}
+}
+
+func TestQueryIncidentsRejectsBadInput(t *testing.T) {
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("no backend call for invalid input")
+	})
+	defer closeFn()
+	for _, in := range []QueryIncidentsInput{
+		{Status: "completed"},
+		{Cluster: "prod|regex"},
+		{Last: "7d", Since: "2026-12-01"},
+		{Last: "week"},
+	} {
+		if _, err := s.queryIncidents(context.Background(), armo.Identity{CustomerGUID: "g", APIKey: "k"}, in); err == nil {
+			t.Errorf("%+v: want an error", in)
+		}
 	}
 }
