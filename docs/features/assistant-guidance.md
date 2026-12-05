@@ -18,13 +18,13 @@ the model's context before the first question.
 
 | Where | What | Code |
 |---|---|---|
-| `initialize` result, `instructions` | The domain map, which tool for which question, how results relate (a workload name from a risk feeds the `workload` filter of `query_vulnerabilities`), and how to read `total`, `note` and `fields`. | `tools.Instructions`, passed as `mcp.ServerOptions.Instructions` in `cmd/armo-mcp/main.go` (stdio and HTTP) |
+| `initialize` result, `instructions` | The domain map, which tool for which question, how results relate (a workload name from `list_inventory` or `query_workload_vulnerabilities` feeds the `workload` filter of `query_vulnerabilities`), and how to read `total`, `note` and `fields`. | `tools.Instructions`, passed as `mcp.ServerOptions.Instructions` in `cmd/armo-mcp/main.go` (stdio and HTTP) |
 | Each tool, `title` and `annotations.title` | A short display name, for example "Query runtime incidents". Both fields are set: newer clients read `title`, older ones `annotations.title`. | `readOnlyTool` in `internal/tools/guidance.go` |
 | Each tool, `annotations` | `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Every tool only reads the caller's own ARMO data. | `toolAnnotations` |
 | Each tool, `description` | Starts with "Answers:" and the questions the tool answers, then what is specific to it (paging over workloads, slow rows). What applies to every tool lives in the instructions instead. | `Server.Register` in `internal/tools/server.go` |
 | Each tool, `outputSchema` | The `QueryResult` schema without descriptions. The SDK still validates every result against it. | `queryResultSchema` |
 
-The `armo://cheatsheet` resource is unchanged. It still lists every filter value; the
+The `armo://cheatsheets/fields` resource is unchanged. It still lists every filter value; the
 instructions point at behavior, not at values.
 
 ## Limits, enforced by tests

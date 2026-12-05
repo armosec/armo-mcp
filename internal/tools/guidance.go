@@ -33,12 +33,12 @@ Which tool for which question:
 - "Are we compliant with framework X?": query_posture (Kubernetes) or query_cloud_compliance and query_cloud_posture (cloud).
 - "What do we run?": list_inventory, query_images.
 
-How results relate: a risk or an attack chain often comes from a CVE or a failed control on a workload. Take the workload name from one result and pass it as the workload filter of query_vulnerabilities to see its CVEs. in_use means the vulnerable package is loaded at runtime somewhere in the account, which makes the CVE more urgent.
+How results relate: a risk or an attack chain often comes from a CVE or a failed control on a workload. Their summaries name the cluster, not each workload. To drill into a workload, take its name from list_inventory or query_workload_vulnerabilities and pass it as the workload filter of query_vulnerabilities. in_use means the vulnerable package is loaded at runtime somewhere in the account, which makes the CVE more urgent.
 
 Working with results:
 - Each result has total, page, page_size, count and items. When total is more than count, ask for the next page instead of guessing.
 - A "note" in a result explains a cut, an empty page or a missing field; read it and tell the user when it matters.
-- Omit "fields" for a compact summary. Ask for specific "fields" (dotted paths) or "full": true only when the summary lacks what you need.
+- Omit "fields" for a compact summary. When the summary lacks what you need, ask for specific "fields" (dotted paths), or "full": true where the tool has it. query_workload_vulnerabilities has no "full": use all_cves or fields.
 - Filters: names (cluster, namespace, workload, framework) and enums (severity, provider) match in any letter case; separate several values with commas. An invalid value fails with the list of valid values.
 - Accounts: tools use the account the user signed in to. If the user names another account, call list_accounts and pass its name or customerGUID as "account". Results carry the account they came from.
 
