@@ -34,6 +34,12 @@ var (
 	CloudSeverity = Enum{Name: "severity", Values: []string{"critical", "high", "medium", "low", "info", "none"}}
 	// CloudProvider is provider on /cloudposture/accounts.
 	CloudProvider = Enum{Name: "provider", Values: []string{"aws", "azure", "gcp"}}
+	// PostureStatus is statusText on /posture/controls. Lower case. The ingester stores
+	// passed, excluded and irrelevant controls all as "passed" (the reason is in
+	// subStatusText), so there is no separate value for them.
+	PostureStatus = Enum{Name: "status", Values: []string{"failed", "passed", "skipped", "error"}}
+	// IncidentStatus is status on /runtime/incidents: the triage state a user sets.
+	IncidentStatus = Enum{Name: "status", Values: []string{"Open", "Investigating", "Dismissed", "Resolved"}}
 )
 
 // Normalize returns in rewritten to the backend's exact text. Matching ignores
@@ -94,6 +100,24 @@ func Name(param, in string) (string, error) {
 	for _, p := range parts {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p+ignoreCase)
+		}
+	}
+	return strings.Join(out, ","), nil
+}
+
+// ExactName returns a free-text filter for an endpoint where the backend cannot
+// match in any letter case (/runtime/incidents is stored in MongoDB, where the
+// ignorecase flag is dropped on an exact match). The names are sent as given,
+// trimmed; a comma separates several. A "|" is rejected as in Name.
+func ExactName(param, in string) (string, error) {
+	if strings.Contains(in, "|") {
+		return "", fmt.Errorf("invalid %s %q: a name must not contain \"|\"", param, in)
+	}
+	parts := strings.Split(in, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
 		}
 	}
 	return strings.Join(out, ","), nil

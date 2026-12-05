@@ -149,11 +149,11 @@ pick only the fields it needs, and take an optional `account`.
 | `query_vulnerabilities` | CVE findings, filtered by severity, CVE, in use, exploitable, cluster, namespace or workload |
 | `query_workload_vulnerabilities` | per workload: CVE counts by severity and the worst CVEs, paged over workloads; every CVE on request |
 | `query_images` | container images with vulnerability counts |
-| `query_posture` | Kubernetes posture controls, by framework |
+| `query_posture` | Kubernetes posture controls, by framework and status, failed first |
 | `query_cloud_posture` | cloud misconfiguration findings (CSPM) |
 | `query_cloud_compliance` | cloud compliance framework scores |
 | `list_cloud_accounts` | connected cloud accounts and their posture |
-| `query_incidents` | runtime incidents, by severity |
+| `query_incidents` | runtime incidents, by severity, status, cluster, namespace, category and time (last 7 days by default) |
 | `query_risks` | prioritized security risks |
 | `query_attack_chains` | attack paths toward sensitive assets |
 | `list_inventory` | workloads and cloud resources |

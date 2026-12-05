@@ -22,6 +22,10 @@ func TestEnumNormalize(t *testing.T) {
 		{"several values", VulnSeverity, "critical, HIGH", "Critical,High"},
 		{"drops empty parts", VulnSeverity, "critical,,high,", "Critical,High"},
 		{"provider", CloudProvider, "AWS", "aws"},
+		{"posture status to lower", PostureStatus, "Failed", "failed"},
+		{"several posture statuses", PostureStatus, "FAILED,skipped", "failed,skipped"},
+		{"incident status to title", IncidentStatus, "open", "Open"},
+		{"several incident statuses", IncidentStatus, "open, INVESTIGATING", "Open,Investigating"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -94,5 +98,38 @@ func TestVulnName(t *testing.T) {
 		if got := VulnName(in); got != want {
 			t.Errorf("VulnName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestExactName(t *testing.T) {
+	cases := map[string]string{
+		"":                "",
+		" , ":             "",
+		"Prod":            "Prod",
+		" a , B ":         "a,B",
+		"Defense Evasion": "Defense Evasion",
+	}
+	for in, want := range cases {
+		got, err := ExactName("cluster", in)
+		if err != nil || got != want {
+			t.Errorf("ExactName(%q) = %q, %v, want %q", in, got, err, want)
+		}
+	}
+	if _, err := ExactName("category", "x|regex"); err == nil || !strings.Contains(err.Error(), "category") {
+		t.Errorf("want an error naming the parameter, got %v", err)
+	}
+}
+
+func TestStatusEnumsRejectOtherEndpointsValues(t *testing.T) {
+	// Incident triage states are not posture states, and the reverse.
+	if _, err := PostureStatus.Normalize("Open"); err == nil {
+		t.Error("Open is not a posture status")
+	}
+	if _, err := IncidentStatus.Normalize("failed"); err == nil {
+		t.Error("failed is not an incident status")
+	}
+	// attributes.incidentStatus holds "completed"; it is not the triage state.
+	if _, err := IncidentStatus.Normalize("completed"); err == nil {
+		t.Error("completed is not a triage status")
 	}
 }
