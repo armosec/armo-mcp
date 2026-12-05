@@ -63,7 +63,7 @@ func runStdio(cfg config.Config) {
 		Auth:   auth.StaticAuthenticator{ID: ident},
 		Cfg:    cfg,
 	}
-	m := mcp.NewServer(&mcp.Implementation{Name: "armo-mcp", Version: version}, nil)
+	m := mcp.NewServer(&mcp.Implementation{Name: "armo-mcp", Version: version}, &mcp.ServerOptions{Instructions: tools.Instructions})
 	toolServer.Register(m)
 	log.Printf("armo-mcp %s starting on stdio (backend %s)", version, cfg.APIBaseURL)
 	if err := m.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
@@ -100,7 +100,7 @@ func runHTTP(cfg config.Config) {
 	}
 
 	getServer := func(r *http.Request) *mcp.Server {
-		srv := mcp.NewServer(&mcp.Implementation{Name: "armo-mcp", Version: version}, nil)
+		srv := mcp.NewServer(&mcp.Implementation{Name: "armo-mcp", Version: version}, &mcp.ServerOptions{Instructions: tools.Instructions})
 		toolServer.Register(srv)
 		return srv
 	}

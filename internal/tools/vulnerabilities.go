@@ -25,10 +25,10 @@ type QueryVulnInput struct {
 	CVE         string   `json:"cve,omitempty" jsonschema:"only this CVE, for example CVE-2024-1234, in any letter case"`
 	InUse       *bool    `json:"in_use,omitempty" jsonschema:"true: only CVEs whose package is loaded at runtime in some workload of the account; false: only the rest. Account-wide, not per-workload: with a workload filter set, a CVE still counts as in use when another workload loads the same package version"`
 	Exploitable *bool    `json:"exploitable,omitempty" jsonschema:"true: only CVEs that are known exploited (CISA KEV) or highly likely to be (EPSS 0.10 or more); false: only the rest"`
-	Page        int      `json:"page,omitempty" jsonschema:"1-based page number (default 1)"`
+	Page        int      `json:"page,omitempty" jsonschema:"1-based page (default 1)"`
 	PageSize    int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
-	Fields      []string `json:"fields,omitempty" jsonschema:"dotted field paths to include; omit for the summary projection"`
-	Full        bool     `json:"full,omitempty" jsonschema:"return full records instead of the summary projection"`
+	Fields      []string `json:"fields,omitempty" jsonschema:"dotted field paths to return; omit for the summary"`
+	Full        bool     `json:"full,omitempty" jsonschema:"return full records (large)"`
 }
 
 func (s *Server) queryVulnerabilities(ctx context.Context, ident armo.Identity, in QueryVulnInput) (QueryResult, error) {

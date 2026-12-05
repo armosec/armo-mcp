@@ -17,10 +17,10 @@ var incidentsSummaryFields = []string{"guid", "name", "descriptiveName", "incide
 type QueryIncidentsInput struct {
 	AccountInput
 	Severity string   `json:"severity,omitempty" jsonschema:"filter by severity: Critical, High, Medium or Low, in any letter case; a comma-separated list matches any of them"`
-	Page     int      `json:"page,omitempty" jsonschema:"1-based page number (default 1)"`
+	Page     int      `json:"page,omitempty" jsonschema:"1-based page (default 1)"`
 	PageSize int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
-	Fields   []string `json:"fields,omitempty" jsonschema:"dotted field paths to include; omit for the summary projection"`
-	Full     bool     `json:"full,omitempty" jsonschema:"return full records instead of the summary projection"`
+	Fields   []string `json:"fields,omitempty" jsonschema:"dotted field paths to return; omit for the summary"`
+	Full     bool     `json:"full,omitempty" jsonschema:"return full records (large)"`
 }
 
 func (s *Server) queryIncidents(ctx context.Context, ident armo.Identity, in QueryIncidentsInput) (QueryResult, error) {
