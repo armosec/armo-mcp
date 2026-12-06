@@ -356,6 +356,15 @@ func TestNamesMatchInAnyLetterCase(t *testing.T) {
 			if c.scope != nil {
 				scope = c.scope(t, e)
 			}
+			// A backend that ignores the filter key returns every row for any name,
+			// which would also pass the case check below.
+			none, err := contract.Name(c.field, "zz-no-such-name-armo-mcp")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := e.total(t, c.path, merge(scope, map[string]any{c.field: none})); n != 0 {
+				t.Fatalf("%s=<no such name> matched %d rows: the backend ignores this filter key", c.field, n)
+			}
 			source := c.path
 			if strings.HasSuffix(c.path, "/vulnerability/list") {
 				source = "/vulnerability_v2/workload/list"
@@ -741,11 +750,13 @@ var sortChecks = []struct {
 	path   string
 	orders []string
 	scope  map[string]any
+	extra  map[string]any
 }{
+	{path: "/runtime/incidents", orders: []string{"creationTimestamp:desc,guid:asc", "creationTimestamp:asc,guid:asc"}, extra: incidentWeek()},
 	{path: "/vulnerability_v2/vulnerability/list", orders: []string{"severityScore:desc,epssInfo.epss:desc,id:asc", "epssInfo.epss:desc,id:asc", "name:asc,id:asc"}},
 	{path: "/securityrisks/list", orders: []string{"severity:desc,affectedResourcesCount:desc,securityRiskID:asc", "affectedResourcesCount:desc,securityRiskID:asc", "lastUpdated:desc,securityRiskID:asc", "securityRiskName:asc,securityRiskID:asc"}},
 	{path: "/vulnerability_v2/image/list", orders: []string{"criticalCount:desc,highCount:desc,digest:asc", "highCount:desc,digest:asc", "workloadsCount:desc,digest:asc", "lastScanTime:desc,digest:asc", "repository:asc,digest:asc"}},
-	{path: "/inventory/list", orders: []string{"cluster:asc,namespace:asc,workloadName:asc", "namespace:asc,workloadName:asc,cluster:asc", "workloadName:asc,cluster:asc,namespace:asc", "kind:asc,cluster:asc,namespace:asc,workloadName:asc"}},
+	{path: "/inventory/list", orders: []string{"cluster:asc,namespace:asc,workloadName:asc,kind:asc", "namespace:asc,workloadName:asc,cluster:asc,kind:asc", "workloadName:asc,cluster:asc,namespace:asc,kind:asc", "kind:asc,cluster:asc,namespace:asc,workloadName:asc"}},
 	{path: "/posture/controls", scope: map[string]any{"isLastScan": "1"}, orders: []string{"failedResourcesCount:desc,id:asc", "baseScore:desc,id:asc", "complianceScore:asc,id:asc", "name:asc,id:asc"}},
 	{path: "/cloudposture/accounts", orders: []string{"failedResources:desc,cloudAccountGUID:asc", "criticalSeverityResources:desc,highSeverityResources:desc,cloudAccountGUID:asc", "accountName:asc,cloudAccountGUID:asc"}},
 }
@@ -757,12 +768,20 @@ func TestSortOrdersAccepted(t *testing.T) {
 	e := loadEnv(t)
 	for _, c := range sortChecks {
 		t.Run(c.path, func(t *testing.T) {
-			all := e.total(t, c.path, c.scope)
+			base, err := e.list(armo.ListRequest{Path: c.path, PageSize: 3, InnerFilters: scopeFilters(c.scope), Extra: c.extra})
+			if err != nil {
+				t.Fatal(err)
+			}
+			all := base.Total
 			if all == 0 {
 				t.Skipf("no rows on %s in this account", c.path)
 			}
 			for _, o := range c.orders {
-				resp, err := e.list(armo.ListRequest{Path: c.path, PageSize: 3, InnerFilters: scopeFilters(c.scope), Extra: map[string]any{"orderBy": o}})
+				extra := map[string]any{"orderBy": o}
+				for k, v := range c.extra {
+					extra[k] = v
+				}
+				resp, err := e.list(armo.ListRequest{Path: c.path, PageSize: 3, InnerFilters: scopeFilters(c.scope), Extra: extra})
 				if err != nil {
 					t.Errorf("orderBy %s: %v", o, err)
 					continue
@@ -775,4 +794,11 @@ func TestSortOrdersAccepted(t *testing.T) {
 			}
 		})
 	}
+}
+
+// incidentWeek is the default window query_incidents sends: unscoped, the
+// incident list is slow, and the tool never reads it that way.
+func incidentWeek() map[string]any {
+	now := time.Now().UTC()
+	return map[string]any{"since": now.Add(-7 * 24 * time.Hour).Format(time.RFC3339), "until": now.Format(time.RFC3339)}
 }

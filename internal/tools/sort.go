@@ -34,15 +34,16 @@ type sortSpec struct {
 // unknown key or direction is an error that names the valid keys.
 func (s sortSpec) orderBy(in string) (string, error) {
 	in = strings.TrimSpace(in)
-	name, dir := in, ""
+	name, dir, colon := in, "", false
 	if i := strings.LastIndex(in, ":"); i >= 0 {
-		name, dir = strings.TrimSpace(in[:i]), strings.ToLower(strings.TrimSpace(in[i+1:]))
+		name, dir, colon = strings.TrimSpace(in[:i]), strings.ToLower(strings.TrimSpace(in[i+1:])), true
 	}
-	if name == "" && dir == "" {
+	if in == "" {
 		name = s.Default
 	}
 	k, ok := s.key(name)
-	if !ok || (dir != "" && dir != "asc" && dir != "desc") {
+	// A colon must be followed by a direction: "severity:" or ":" is a mistake, not the default.
+	if !ok || (colon && dir != "asc" && dir != "desc") {
 		return "", fmt.Errorf("invalid sort %q: use one of %s, optionally followed by \":asc\" or \":desc\", for example %q",
 			in, strings.Join(s.names(), ", "), s.Keys[0].Name+":desc")
 	}
@@ -119,13 +120,13 @@ var imageSort = sortSpec{
 	Tie:     "digest",
 }
 
-// Inventory has no ID the backend sorts on (resourceHash is a 500), so the name
-// keys end in cluster, namespace and workload name.
+// Inventory has no ID the backend sorts on (resourceHash is a 500), so every key
+// ends in cluster, namespace, workload name and kind, which together name a row.
 var inventorySort = sortSpec{
 	Keys: []sortKey{
-		{Name: "cluster", Fields: []string{"cluster", "namespace", "workloadName"}},
-		{Name: "namespace", Fields: []string{"namespace", "workloadName", "cluster"}},
-		{Name: "name", Fields: []string{"workloadName", "cluster", "namespace"}},
+		{Name: "cluster", Fields: []string{"cluster", "namespace", "workloadName", "kind"}},
+		{Name: "namespace", Fields: []string{"namespace", "workloadName", "cluster", "kind"}},
+		{Name: "name", Fields: []string{"workloadName", "cluster", "namespace", "kind"}},
 		{Name: "kind", Fields: []string{"kind", "cluster", "namespace", "workloadName"}},
 	},
 	Default: "cluster",

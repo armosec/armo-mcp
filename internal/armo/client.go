@@ -121,6 +121,26 @@ func (c *Client) List(ctx context.Context, ident Identity, req ListRequest) (*Li
 		defer cancel()
 	}
 
+	// The backend applies orderBy only when pageSize is more than 1. A sorted
+	// one-row page is read as the two-row page that holds that row, so page_size 1
+	// still returns the top row of the requested order.
+	if req.PageSize == 1 {
+		if _, sorted := req.Extra["orderBy"]; sorted {
+			two := req
+			two.PageSize, two.PageNum = 2, req.PageNum/2
+			resp, err := c.List(ctx, ident, two)
+			if err != nil {
+				return nil, err
+			}
+			if i := req.PageNum % 2; i < len(resp.Items) {
+				resp.Items = resp.Items[i : i+1]
+			} else {
+				resp.Items = nil
+			}
+			return resp, nil
+		}
+	}
+
 	// ListRequest.PageNum is 0-based, the backend's pageNum is 1-based: it serves pageNum 0 and 1
 	// as the same first page, so sending the raw value repeats page 1 as page 2.
 	body := map[string]any{"pageNum": req.PageNum + 1, "pageSize": req.PageSize}

@@ -63,15 +63,19 @@ could be checked.
 List tools that sort take a `sort` parameter: one key, optionally followed by `:asc` or
 `:desc`. Each key has its own default direction (worst, most or newest first for counts,
 scores and times; A to Z for names). An unknown key or direction fails before any backend
-call, with the list of keys. Every order ends in a tie-breaker field, ascending, so pages
-do not repeat or skip rows.
+call, with the list of keys; so does a colon with no direction (`severity:`). Every order
+ends in a tie-breaker field, ascending, so pages do not repeat or skip rows.
+
+The backend applies `orderBy` only when the page size is more than 1. A sorted call with
+`page_size` 1 is read as the two-row page that holds the requested row, and the other row
+is dropped (`armo.Client.List`), so it still returns the top row of the order.
 
 | Tool | Keys (default first) | Sent as `orderBy` (default) |
 |---|---|---|
 | `query_vulnerabilities` | severity, epss, name | `severityScore:desc,epssInfo.epss:desc,id:asc` |
 | `query_risks` | severity, resources, updated, name | `severity:desc,affectedResourcesCount:desc,securityRiskID:asc`; the backend ranks severity (Critical first), not by text |
 | `query_images` | critical, high, workloads, scanned, name | `criticalCount:desc,highCount:desc,digest:asc` |
-| `list_inventory` | cluster, namespace, name, kind | `cluster:asc,namespace:asc,workloadName:asc`; no ID sorts here (`resourceHash` is a 500), so names break ties |
+| `list_inventory` | cluster, namespace, name, kind | `cluster:asc,namespace:asc,workloadName:asc,kind:asc`; no ID sorts here (`resourceHash` is a 500), so cluster, namespace, name and kind, which together name a row, break ties |
 | `query_posture` | failed, severity (`baseScore`), score (`complianceScore`), name | `failedResourcesCount:desc,id:asc` |
 | `query_incidents` | created | `creationTimestamp:desc,guid:asc`; severity and status are not offered, because MongoDB orders them by letters |
 | `list_cloud_accounts` | failed, critical, name | `failedResources:desc,cloudAccountGUID:asc` |

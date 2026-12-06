@@ -21,7 +21,7 @@ func TestSortOrderBy(t *testing.T) {
 		{"reverse, any case, spaces", vulnSort, " Severity : ASC ", "severityScore:asc,epssInfo.epss:asc,id:asc"},
 		{"risks by rank then resources", riskSort, "", "severity:desc,affectedResourcesCount:desc,securityRiskID:asc"},
 		{"images by critical then high", imageSort, "", "criticalCount:desc,highCount:desc,digest:asc"},
-		{"inventory has no tie field", inventorySort, "name:desc", "workloadName:desc,cluster:desc,namespace:desc"},
+		{"inventory has no tie field", inventorySort, "name:desc", "workloadName:desc,cluster:desc,namespace:desc,kind:desc"},
 		{"posture default unchanged", postureSort, "", "failedResourcesCount:desc,id:asc"},
 		{"incidents oldest first", incidentSort, "created:asc", "creationTimestamp:asc,guid:asc"},
 		{"cloud accounts default", cloudAccountSort, "", "failedResources:desc,cloudAccountGUID:asc"},
@@ -40,7 +40,7 @@ func TestSortOrderBy(t *testing.T) {
 }
 
 func TestSortOrderByErrors(t *testing.T) {
-	for _, in := range []string{"bogus", "severity:up", ":desc", "severity:desc:asc"} {
+	for _, in := range []string{"bogus", "severity:up", ":desc", "severity:desc:asc", "severity:", ":"} {
 		_, err := vulnSort.orderBy(in)
 		if err == nil || !strings.Contains(err.Error(), "severity, epss, name") {
 			t.Errorf("orderBy(%q) err = %v, want the list of keys", in, err)
@@ -124,7 +124,7 @@ func TestListInventoryFilters(t *testing.T) {
 			t.Errorf("%s = %v, want %v", k, f[k], v)
 		}
 	}
-	if (*body)["orderBy"] != "cluster:asc,namespace:asc,workloadName:asc" {
+	if (*body)["orderBy"] != "cluster:asc,namespace:asc,workloadName:asc,kind:asc" {
 		t.Errorf("orderBy = %v", (*body)["orderBy"])
 	}
 }

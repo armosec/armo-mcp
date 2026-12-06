@@ -41,7 +41,15 @@ func (s *Server) emptyNote(ctx context.Context, ident armo.Identity, req armo.Li
 	if !filtered {
 		return ""
 	}
-	all := armo.ListRequest{Path: req.Path, PageSize: 1, Extra: req.Extra, ResponseKey: req.ResponseKey}
+	// Only the total is read, so the order is dropped; the rest of Extra (such as
+	// the incident time window) is scope and stays.
+	extra := make(map[string]any, len(req.Extra))
+	for k, v := range req.Extra {
+		if k != "orderBy" {
+			extra[k] = v
+		}
+	}
+	all := armo.ListRequest{Path: req.Path, PageSize: 1, Extra: extra, ResponseKey: req.ResponseKey}
 	if len(base) > 0 {
 		all.InnerFilters = []map[string]any{base}
 	}
