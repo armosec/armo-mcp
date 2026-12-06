@@ -23,6 +23,17 @@ All configuration is environment variables. Defaults in brackets.
 | `ARMO_OAUTH_CLIENT_ID` | the audience tokens must carry, no default |
 | `ARMO_MCP_RESOURCE_URL` | this server's public URL, path exactly `/mcp`, no default |
 
+### In-memory caches
+
+- Tool results: `ARMO_CACHE_TTL_SECONDS`, API-key callers only. OAuth calls are never
+  served from it, so the backend checks every OAuth request.
+- Cloud posture report scope: `query_cloud_posture` without `report_guid` first lists
+  the cloud accounts to find their latest scan reports. That list of report GUIDs is kept
+  per tenant for 2 minutes (`cloudReportsTTL` in `cmd/armo-mcp`), for every caller, so
+  paging and re-filtering skip the lookup. It holds no findings, and the controls call
+  still goes to the backend with the caller's credentials. An empty list is not kept.
+- Account names for OAuth tokens: 5 minutes.
+
 ### Why the OAuth settings have no defaults
 
 A default would advertise one environment's URL from every deployment that forgot to

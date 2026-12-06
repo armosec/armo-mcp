@@ -83,7 +83,25 @@ func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in 
 // A tenant can have more cloud accounts than fit on one page, so this paginates
 // until every account has been fetched (guarded by a hard cap on iterations in
 // case the backend ever misreports Total, to avoid looping forever).
+//
+// The result is cached per tenant (s.CloudReports): every page and every
+// filter of query_cloud_posture needs it, and it changes only with a new scan.
+// Only a non-empty list is cached, so a tenant that connects its first cloud
+// account is seen on the next call.
 func (s *Server) latestCloudReportGUIDs(ctx context.Context, ident armo.Identity) ([]string, error) {
+	if s.CloudReports != nil {
+		if guids, ok := s.CloudReports.Get(ident.CustomerGUID); ok {
+			return guids, nil
+		}
+	}
+	guids, err := s.fetchCloudReportGUIDs(ctx, ident)
+	if err == nil && len(guids) > 0 && s.CloudReports != nil {
+		s.CloudReports.Set(ident.CustomerGUID, guids)
+	}
+	return guids, err
+}
+
+func (s *Server) fetchCloudReportGUIDs(ctx context.Context, ident armo.Identity) ([]string, error) {
 	const maxPages = 1000
 	pageSize := s.Cfg.MaxPageSize
 	if pageSize <= 0 {

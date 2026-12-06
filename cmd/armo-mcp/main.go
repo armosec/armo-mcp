@@ -26,6 +26,9 @@ import (
 
 const version = "0.1.0"
 
+// cloudReportsTTL bounds how long a new cloud scan can go unseen by query_cloud_posture.
+const cloudReportsTTL = 2 * time.Minute
+
 func main() {
 	stdio := flag.Bool("stdio", false, "run over stdio for a local MCP host (single-tenant; creds from ARMO_CUSTOMER_GUID/ARMO_ACCESS_KEY env)")
 	flag.Parse()
@@ -62,6 +65,8 @@ func runStdio(cfg config.Config) {
 		Client: armo.New(cfg.APIBaseURL, nil),
 		Auth:   auth.StaticAuthenticator{ID: ident},
 		Cfg:    cfg,
+
+		CloudReports: cache.New[[]string](cloudReportsTTL),
 	}
 	m := mcp.NewServer(&mcp.Implementation{Name: "armo-mcp", Version: version}, &mcp.ServerOptions{Instructions: tools.Instructions})
 	toolServer.Register(m)
@@ -97,6 +102,9 @@ func runHTTP(cfg config.Config) {
 		Metrics: m,
 		// Names change rarely; a token lasts an hour at most.
 		Accounts: cache.New[[]armo.Account](5 * time.Minute),
+		// A cloud account is rescanned hours apart; the controls call itself still
+		// goes to the backend, which checks the caller on every request.
+		CloudReports: cache.New[[]string](cloudReportsTTL),
 	}
 
 	getServer := func(r *http.Request) *mcp.Server {

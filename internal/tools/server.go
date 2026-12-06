@@ -30,6 +30,10 @@ type Server struct {
 	// Accounts caches each OAuth token's account list with names. Nil looks
 	// the list up on every call.
 	Accounts *cache.Cache[[]armo.Account]
+	// CloudReports caches each tenant's latest cloud scan report GUIDs, the scope
+	// of every query_cloud_posture call that names no report. Nil looks them up
+	// on every call.
+	CloudReports *cache.Cache[[]string]
 	// Now returns the current time, for time windows. Nil means time.Now; tests set it.
 	Now func() time.Time
 
