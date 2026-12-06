@@ -29,7 +29,7 @@ Which tool for which question:
 - "What should I fix first?": query_risks, then query_attack_chains for exposed paths.
 - "Which CVEs matter?": query_vulnerabilities with exploitable=true and/or in_use=true, severity Critical or High.
 - "Which workloads have CVE-X?" or "CVEs per workload": query_workload_vulnerabilities with cve set.
-- "What happened at runtime?": query_incidents.
+- "What happened at runtime?": query_incidents. It covers the last 7 days unless you pass last (for example 30d) or since/until.
 - "Are we compliant with framework X?": query_posture (Kubernetes) or query_cloud_compliance and query_cloud_posture (cloud).
 - "What do we run?": list_inventory, query_images.
 
@@ -39,7 +39,7 @@ Working with results:
 - Each result has total, page, page_size, count and items. When total is more than count, ask for the next page instead of guessing.
 - A "note" in a result explains a cut, an empty page or a missing field; read it and tell the user when it matters.
 - Omit "fields" for a compact summary. When the summary lacks what you need, ask for specific "fields" (dotted paths), or "full": true where the tool has it. query_workload_vulnerabilities has no "full": use all_cves or fields.
-- Filters: names (cluster, namespace, workload, framework) and enums (severity, provider) match in any letter case; separate several values with commas. An invalid value fails with the list of valid values.
+- Filters: names (cluster, namespace, workload, framework) and enums (severity, provider) match in any letter case, except the cluster and namespace of query_incidents, which must match exactly; separate several values with commas. An invalid value fails with the list of valid values.
 - Accounts: tools use the account the user signed in to. If the user names another account, call list_accounts and pass its name or customerGUID as "account". Results carry the account they came from.
 
 Answer with what the data shows, cite counts, and say when a result was cut or filtered.`

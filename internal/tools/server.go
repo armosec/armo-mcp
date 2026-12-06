@@ -3,6 +3,7 @@ package tools
 import (
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/armosec/armo-mcp/internal/armo"
 	"github.com/armosec/armo-mcp/internal/auth"
@@ -29,6 +30,8 @@ type Server struct {
 	// Accounts caches each OAuth token's account list with names. Nil looks
 	// the list up on every call.
 	Accounts *cache.Cache[[]armo.Account]
+	// Now returns the current time, for time windows. Nil means time.Now; tests set it.
+	Now func() time.Time
 
 	// Name-lookup state, set up on first use: token hashes whose lookup failed
 	// recently, and the lookups in flight.
@@ -76,10 +79,10 @@ func (s *Server) Register(m *mcp.Server) {
 		"Answers: which workloads are most vulnerable, which workloads have CVE-X, what each workload's worst CVEs are. Default: one row per workload with CVE counts by severity and its 5 worst matching CVEs; all_cves gives one row per workload and CVE (large, so filter). Pages over workloads (default 10, max 25): keep paging until you cover total. With cve set, only workloads with that CVE are counted. in_use is account-wide, not per workload."),
 		s.QueryWorkloadVulnerabilities)
 	mcp.AddTool(m, readOnlyTool("query_posture", "Query Kubernetes posture",
-		"Answers: how my clusters score on a framework (NSA, MITRE, CIS...), which configuration controls fail and how many resources each affects. Latest scan of each cluster only. Filter: framework."),
+		"Answers: how my clusters score on a framework (NSA, MITRE, CIS...), which configuration controls fail and how many resources each affects. Latest scan of each cluster only, failed controls first. Filters: framework, status."),
 		s.QueryPosture)
 	mcp.AddTool(m, readOnlyTool("query_incidents", "Query runtime incidents",
-		"Answers: what suspicious behavior the in-cluster sensor detected, which incidents are open and how severe they are. Filter: severity."),
+		"Answers: what suspicious behavior the in-cluster sensor detected, which incidents are open and how severe they are. Newest first, from the last 7 days unless last or since/until is given. Filters: severity, status, cluster, namespace, time."),
 		s.QueryIncidents)
 	mcp.AddTool(m, readOnlyTool("query_images", "Query container images",
 		"Answers: which container images run in my clusters and how many CVEs of each severity each image has."),
@@ -109,4 +112,11 @@ func (s *Server) Register(m *mcp.Server) {
 		"Answers: which ARMO accounts the user can read. Gives each account's name and customerGUID; active marks the signed-in account, which other tools use by default. Pass a name or customerGUID as another tool's account parameter."),
 		s.ListAccounts)
 	s.registerResources(m)
+}
+
+func (s *Server) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }

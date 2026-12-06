@@ -120,7 +120,14 @@ var enumChecks = []enumCheck{
 	{name: "incident severity", path: "/runtime/incidents", field: "incidentSeverity", enum: contract.IncidentSeverity, rowField: "incidentSeverity"},
 	{name: "risk severity", path: "/securityrisks/list", field: "severity", enum: contract.RiskSeverity, rowField: "severity"},
 	{name: "cloud account provider", path: "/cloudposture/accounts", field: "provider", enum: contract.CloudProvider, rowField: "provider"},
+	{name: "incident status", path: "/runtime/incidents", field: "status", enum: contract.IncidentStatus, rowField: "status"},
+	{name: "posture control status", path: "/posture/controls", field: "statusText", enum: contract.PostureStatus, rowField: "statusText", scope: postureLatestScope},
 	{name: "cloud control severity", path: "/cloudposture/controls", field: "severity", enum: contract.CloudSeverity, rowField: "severity", scope: cloudReportScope, wrongCaseMayFail: true},
+}
+
+// postureLatestScope is the scope query_posture always sends.
+func postureLatestScope(*testing.T, env) map[string]any {
+	return map[string]any{"isLastScan": "1"}
 }
 
 // cloudReportScope scopes cloud controls to one account's latest report, as the
@@ -408,6 +415,116 @@ func TestIncidentRowsCarryStatus(t *testing.T) {
 	_ = json.Unmarshal(resp.Items[0], &row)
 	if s, _ := row["status"].(string); s == "" {
 		t.Errorf("incident row has no top-level status")
+	}
+}
+
+// query_posture sorts with this orderBy. The backend drops a field it does not
+// know without an error, so the check is that failed controls really come first.
+func TestPostureOrderPutsFailedFirst(t *testing.T) {
+	e := loadEnv(t)
+	resp, err := e.list(armo.ListRequest{Path: "/posture/controls", PageSize: 50,
+		InnerFilters: []map[string]any{{"isLastScan": "1"}}, Extra: map[string]any{"orderBy": "failedResourcesCount:desc,id:asc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := -1
+	seenOther := false
+	failed := 0
+	for _, raw := range resp.Items {
+		var row struct {
+			StatusText string `json:"statusText"`
+			Failed     int    `json:"failedResourcesCount"`
+		}
+		if json.Unmarshal(raw, &row) != nil {
+			continue
+		}
+		if prev >= 0 && row.Failed > prev {
+			t.Fatalf("rows are not sorted by failedResourcesCount: %d after %d", row.Failed, prev)
+		}
+		prev = row.Failed
+		if row.StatusText == "failed" {
+			failed++
+			if seenOther {
+				t.Errorf("a failed control comes after a control that is not failed")
+			}
+		} else {
+			seenOther = true
+		}
+	}
+	if failed == 0 {
+		t.Skip("no failed control on the first page")
+	}
+}
+
+// query_incidents sends its time window as since/until in the body (RFC 3339),
+// which the backend applies to creationTimestamp. A window must narrow the result,
+// and every row must fall inside it.
+func TestIncidentTimeWindow(t *testing.T) {
+	e := loadEnv(t)
+	all := e.total(t, "/runtime/incidents", nil)
+	if all == 0 {
+		t.Skip("no incidents in this account")
+	}
+	now := time.Now().UTC()
+	since := now.Add(-7 * 24 * time.Hour)
+	resp, err := e.list(armo.ListRequest{Path: "/runtime/incidents", PageSize: 50,
+		Extra: map[string]any{"since": since.Format(time.RFC3339), "until": now.Format(time.RFC3339)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Total > all {
+		t.Errorf("a 7-day window matched %d of %d incidents", resp.Total, all)
+	}
+	for _, raw := range resp.Items {
+		var row struct {
+			Created time.Time `json:"creationTimestamp"`
+		}
+		if json.Unmarshal(raw, &row) != nil || row.Created.IsZero() {
+			t.Errorf("an incident row has no creationTimestamp")
+			continue
+		}
+		if row.Created.Before(since.Add(-time.Minute)) {
+			t.Errorf("an incident created at %s is outside the window since %s", row.Created, since)
+		}
+	}
+	// An empty window matches nothing: the backend reads since/until, it does not ignore them.
+	future := now.Add(24 * time.Hour)
+	empty, err := e.list(armo.ListRequest{Path: "/runtime/incidents",
+		Extra: map[string]any{"since": future.Format(time.RFC3339), "until": future.Add(time.Hour).Format(time.RFC3339)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Total != 0 {
+		t.Errorf("a window in the future matched %d incidents: since/until are ignored", empty.Total)
+	}
+}
+
+// query_incidents filters on clusterName and workloadNamespace
+// with the stored text. Each must select the row it was taken from.
+func TestIncidentNameFilters(t *testing.T) {
+	e := loadEnv(t)
+	resp, err := e.list(armo.ListRequest{Path: "/runtime/incidents", PageSize: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"clusterName", "workloadNamespace"} {
+		t.Run(field, func(t *testing.T) {
+			for _, raw := range resp.Items {
+				var row map[string]any
+				if json.Unmarshal(raw, &row) != nil {
+					continue
+				}
+				v, _ := row[field].(string)
+				if v == "" {
+					continue
+				}
+				if n := e.total(t, "/runtime/incidents", map[string]any{field: v}); n == 0 {
+					t.Errorf("%s from a row matches no incident", field)
+				}
+				return
+			}
+			t.Skipf("no incident row with %s", field)
+		})
 	}
 }
 

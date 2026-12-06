@@ -25,6 +25,8 @@ A tool never sends caller text to the backend as is.
 | Workload kind (`kind`) on the CVE tools | Sent lower case. |
 | `fields` | If none of the requested fields exists on any returned record, the call fails and lists the fields the records have. If only some are missing, the rows are returned with a `note` naming them. A page with no rows is not checked. `query_workload_vulnerabilities` applies the same rule across all workloads of the page: a field is missing only when no finding of any workload has it. |
 | Names (cluster, namespace, workload, framework) | Matched in any letter case, using the backend's `\|equal&ignorecase` flag on each name. Several names separated by commas match any of them. A name containing `\|` (a backend match operator) fails before any backend call. |
+| Names on `query_incidents` (cluster, namespace) | Sent as given, trimmed, so letter case matters. Incidents are stored in MongoDB, where the backend drops the ignorecase flag on an exact match. Several names separated by commas match any of them; a name containing `\|` fails before any backend call. |
+| Time window on `query_incidents` (`last`, `since`, `until`) | `last` is a number and `h`, `d` or `w` (at most 366 days). `since` and `until` take a date (`2026-12-01`; `until` covers the whole day) or an RFC 3339 time. `last` together with `since` or `until`, a bad value, or `since` not before `until` fails before any backend call. |
 
 The valid values per tool:
 
@@ -34,6 +36,8 @@ The valid values per tool:
 | `query_incidents`, `query_risks` | `severity` | Critical, High, Medium, Low |
 | `query_cloud_posture` | `severity` | critical, high, medium, low, info, none |
 | `list_cloud_accounts` | `provider` | aws, azure, gcp |
+| `query_posture` | `status` | failed, passed, skipped, error |
+| `query_incidents` | `status` | Open, Investigating, Dismissed, Resolved |
 
 ## Scope the server always applies
 
@@ -42,8 +46,20 @@ The valid values per tool:
 | `query_posture` | `isLastScan: "1"` | The backend keeps every past scan. Without it the result mixes history into the current posture (measured on a dev account: about 26 times more rows than the latest scans hold). |
 | `query_cloud_posture` | the latest report of every cloud account, unless `report_guid` is given | Same reason; also the only scope the backend serves quickly. |
 | `query_attack_chains` | `page_size` default 10, max 25 | The backend computes each chain on request, about 0.25 s per row; 100 rows pass the 30 s timeout. |
+| `query_incidents` | a time window on `creationTimestamp`, sent as the body's `since` and `until` (RFC 3339); the last 7 days unless the caller gives `last`, `since` or `until` | An account can hold tens of thousands of incidents (62,371 on a dev account). Reading all of them took 11.9 s cold and 2.9 s warm; a one-day window took 0.9 s. When the default applies, the result's `note` says so and gives the start time. Rows are sorted `creationTimestamp:desc,guid:asc` (newest first). |
 
-`query_incidents` shows `status`, the triage state a user sees (`Open`, `Investigating`,
+### Status and order on `query_posture`
+
+- `status` filters on `statusText`, the lower-case word (`failed`, `passed`, `skipped`,
+  `error`). The row's `status` is a number (1 passed, 3 failed, 4 skipped, 6 error), so the
+  summary shows `statusText` instead, plus `subStatusText`.
+- There is no `excluded` or `irrelevant` status: the backend stores those controls as
+  `passed` and keeps the reason in `subStatusText` (`w/exceptions`, `irrelevant`, ...).
+- Rows come sorted by `failedResourcesCount` descending, then `id`. Only a failed control
+  has failed resources, so failed controls come first, worst first. The backend's own
+  default is the report time, which put skipped controls first.
+
+`query_incidents` filters on and shows `status`, the triage state a user sees (`Open`, `Investigating`,
 `Dismissed`, `Resolved`). `attributes.incidentStatus` is an internal processing state and is
 not in the summary.
 
@@ -52,7 +68,7 @@ Three summaries follow what the backend returns:
 | Tool | Summary | Why |
 |---|---|---|
 | `query_vulnerabilities` | includes `componentInfo.name` and `componentInfo.version` | The backend returns one row per CVE and package. Without the package, two rows of one CVE look the same. |
-| `query_incidents` | includes `incidentSeverity`, `descriptiveName` and the workload (`workloadNamespace`, `workloadName`, `workloadKind`); leaves out `kind` and `signature` | On live data `kind` and `signature` hold only empty values. |
+| `query_incidents` | includes `incidentSeverity`, `descriptiveName`, `creationTimestamp` (the time the window filters on) and the workload (`workloadNamespace`, `workloadName`, `workloadKind`); leaves out `kind`, `signature` and `incidentCategory` | On live data they hold only empty values (`incidentCategory` on every incident of the dev account, so there is no category filter either). |
 | `query_attack_chains` | `attackChainID` identifies a chain; `guid` is left out | The backend fills `guid` with the account's ID, the same on every row. |
 
 `fields` or `full` still return any of the fields left out.
@@ -121,7 +137,9 @@ workload).
 
 - `internal/contract`: the table of values, one `Enum` per backend field, and the
   `Normalize` function every tool calls.
-- `internal/contract`: also `Name`, for names in any letter case.
+- `internal/contract`: also `Name`, for names in any letter case, and `ExactName`, for
+  the endpoints where that does not work.
+- `internal/tools/window.go`: the time window of `query_incidents` (`parseWindow`).
 - `internal/tools/project.go`: the field check, shared by every tool that takes `fields`.
 - `internal/tools/hints.go`: the notes on empty pages.
 - `internal/tools/names.go`: the check of names the account does not have.
