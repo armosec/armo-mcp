@@ -34,6 +34,11 @@ With the env vars unset, the tests SKIP (green).
 - The `uniqueValues` lookups behind the "no such name" note list every cluster, namespace
   and framework name the list rows carry.
 - Incident rows carry a top-level `status`.
+- `query_posture`'s order (`failedResourcesCount:desc,id:asc`) puts failed controls first.
+- `/runtime/incidents` reads the body's `since`/`until` (RFC 3339) on `creationTimestamp`:
+  a 7-day window holds only rows created in it, and a future window matches nothing.
+- `clusterName` and `workloadNamespace` taken from an incident row
+  select that row when sent as stored.
 - Workload rows carry `severityStats` (distinct CVEs per severity), and the vulnerability list sorts worst first on `severityScore`. The per-workload summary depends on both.
 
 A check with no data to work on skips. Use an account that has CVE findings,
