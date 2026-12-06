@@ -31,7 +31,7 @@ All configuration is environment variables. Defaults in brackets.
   the cloud accounts to find their latest scan reports. That list of report GUIDs is kept
   per tenant for 2 minutes (`cloudReportsTTL` in `cmd/armo-mcp`), for every caller, so
   paging and re-filtering skip the lookup. It holds no findings, and the controls call
-  still goes to the backend with the caller's credentials. An empty list is not kept.
+  still goes to the backend with the caller's credentials. An empty list is not kept, so a first cloud account shows on the next OAuth call, or for an API-key caller once the result cache above expires.
 - Account names for OAuth tokens: 5 minutes.
 
 ### Why the OAuth settings have no defaults

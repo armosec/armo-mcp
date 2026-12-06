@@ -87,7 +87,9 @@ func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in 
 // The result is cached per tenant (s.CloudReports): every page and every
 // filter of query_cloud_posture needs it, and it changes only with a new scan.
 // Only a non-empty list is cached, so a tenant that connects its first cloud
-// account is seen on the next call.
+// account is not held back by this cache: an OAuth caller sees it on the next
+// call, an API-key caller once its result cache entry expires
+// (ARMO_CACHE_TTL_SECONDS).
 func (s *Server) latestCloudReportGUIDs(ctx context.Context, ident armo.Identity) ([]string, error) {
 	if s.CloudReports != nil {
 		if guids, ok := s.CloudReports.Get(ident.CustomerGUID); ok {
