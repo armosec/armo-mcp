@@ -112,7 +112,7 @@ func consoleURL(v string, invalid *[]string) string {
 		return ""
 	}
 	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		*invalid = append(*invalid, fmt.Sprintf("ARMO_CONSOLE_URL=%q is not an http(s) URL without a query, for example https://cloud.armosec.io", v))
 		return ""
 	}

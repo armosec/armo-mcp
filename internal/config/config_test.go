@@ -166,6 +166,8 @@ func TestConsoleURL(t *testing.T) {
 		{"cloud.armosec.io", "", true},
 		{"ftp://cloud.armosec.io", "", true},
 		{"https://cloud.armosec.io?account=x", "", true},
+		{"https://cloud.armosec.io?", "", true},
+		{"https://cloud.armosec.io#x", "", true},
 	}
 	for _, c := range cases {
 		t.Setenv("ARMO_CONSOLE_URL", c.in)

@@ -83,12 +83,15 @@ func (s *Server) incidentLink(account string, rec map[string]any) string {
 }
 
 // cveLink opens the CVE list filtered to one CVE, optionally scoped to the
-// workload it was found in.
+// workload it was found in. With no CVE it opens every CVE of that workload.
 func (s *Server) cveLink(account, cve, cluster, namespace, workload string) string {
-	if cve == "" {
+	if cve == "" && workload == "" {
 		return ""
 	}
-	q := url.Values{"name": {cve}}
+	q := url.Values{}
+	if cve != "" {
+		q.Set("name", cve)
+	}
 	for k, v := range map[string]string{"cluster": cluster, "namespace": namespace, "workload": workload} {
 		if v != "" {
 			q.Set(k, v)

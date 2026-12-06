@@ -35,12 +35,12 @@ console's routes. Every link carries `account`, the account the row came from.
 |---|---|---|
 | `query_incidents` | the incident | `/runtime-incidents/details/{guid}` |
 | `query_vulnerabilities` | the CVE list filtered to the CVE | `/vulnerabilities_v2/cves?name={cve}` |
-| `query_workload_vulnerabilities` | the same, scoped to the workload | adds `cluster`, `namespace`, `workload` |
+| `query_workload_vulnerabilities` | each CVE scoped to the workload; the default summary row opens every CVE of the workload | adds `cluster`, `namespace`, `workload` (no `name` on the summary row) |
 | `query_risks` | the security risk | `/security-risks?securityRiskID=&securityRiskName=` |
 | `list_inventory` | the workload page | `/workloads/{cluster}/{namespace}/{kind}/{workloadName}?tab=details` |
 
 The workload path uses the inventory row's own values, as the console's workloads table
-does. Path parts are escaped, and a row missing a part gets no link.
+does. Path parts are escaped, and a row missing a part gets no link. `ARMO_CONSOLE_URL` with a query, a bare `?` or a fragment fails startup, since paths are appended to it.
 
 Links are built in `internal/tools/links.go` (`consoleLink`, `addLinks`). They are added
 after the summary, so they appear with `fields` and `full` too.

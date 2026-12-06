@@ -130,3 +130,23 @@ func TestWorkloadCVEsCarryFixAndLink(t *testing.T) {
 		t.Errorf("componentInfo = %v, want the package and its fix versions", row["componentInfo"])
 	}
 }
+
+func TestWorkloadSummaryRowCarriesLink(t *testing.T) {
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/vulnerability_v2/workload/list") {
+			_, _ = io.WriteString(w, `{"response":[{"cluster":"c1","namespace":"ns1","kind":"deployment","name":"web"}],"total":{"value":1}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"response":[{"name":"CVE-1","severity":"High"}],"total":{"value":1}}`)
+	})
+	defer closeFn()
+	s.Cfg.ConsoleURL = testConsole
+	out, err := s.queryWorkloadVulnerabilities(context.Background(), armo.Identity{CustomerGUID: "g1", APIKey: "k"}, QueryWorkloadVulnInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := testConsole + "/vulnerabilities_v2/cves?account=g1&cluster=c1&namespace=ns1&workload=web"
+	if got := out.Items[0][consoleURLField]; got != want {
+		t.Errorf("summary console_url = %v, want %s", got, want)
+	}
+}
