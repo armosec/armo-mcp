@@ -39,7 +39,7 @@ type QueryWorkloadVulnInput struct {
 	Namespace   string   `json:"namespace,omitempty" jsonschema:"only workloads of this namespace"`
 	Kind        string   `json:"kind,omitempty" jsonschema:"only workloads of this kind, for example deployment"`
 	Workload    string   `json:"workload,omitempty" jsonschema:"only the workload with this name"`
-	Severity    string   `json:"severity,omitempty" jsonschema:"only CVEs of this severity: Critical, High, Medium, Low, Negligible or Unknown, in any letter case; a comma-separated list matches any of them"`
+	Severity    string   `json:"severity,omitempty" jsonschema:"only CVEs of this severity: Critical, High, Medium, Low, Negligible or Unknown"`
 	CVE         string   `json:"cve,omitempty" jsonschema:"only this CVE, for example CVE-2024-1234"`
 	InUse       *bool    `json:"in_use,omitempty" jsonschema:"true: only CVEs whose package is loaded at runtime in some workload of the account; false: only the rest. Account-wide, not per-workload: a workload that never ran with relevancy data still matches when another workload loads the same package version"`
 	Exploitable *bool    `json:"exploitable,omitempty" jsonschema:"true: only CVEs that are known exploited (CISA KEV) or highly likely to be (EPSS 0.10 or more); false: only the rest"`

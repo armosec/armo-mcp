@@ -20,16 +20,16 @@ var latestScan = map[string]any{"isLastScan": "1"}
 // passed when it was not a clean pass ("w/exceptions", "irrelevant", ...).
 var postureSummaryFields = []string{"name", "id", "frameworkName", "complianceScore", "baseScore", "statusText", "subStatusText", "section", "affectedResourcesCount", "failedResourcesCount"}
 
-// postureOrder puts the controls with the most failed resources first. Only a
-// failed control has failed resources, so failed controls come before passed and
-// skipped ones. id makes paging stable among controls with equal counts. The
-// backend's own default is the report time, which puts skipped controls first.
-const postureOrder = "failedResourcesCount:desc,id:asc"
+// The default sort (postureSort) puts the controls with the most failed resources
+// first. Only a failed control has failed resources, so failed controls come before
+// passed and skipped ones. The backend's own default is the report time, which puts
+// skipped controls first.
 
 type QueryPostureInput struct {
 	AccountInput
 	Framework string   `json:"framework,omitempty" jsonschema:"filter controls by compliance framework name, for example NSA, in any letter case"`
-	Status    string   `json:"status,omitempty" jsonschema:"filter by control status: failed, passed, skipped or error; a comma-separated list matches any of them"`
+	Status    string   `json:"status,omitempty" jsonschema:"control status: failed, passed, skipped or error"`
+	Sort      string   `json:"sort,omitempty" jsonschema:"failed (default), severity, score or name"`
 	Page      int      `json:"page,omitempty" jsonschema:"1-based page (default 1)"`
 	PageSize  int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
 	Fields    []string `json:"fields,omitempty" jsonschema:"dotted field paths to return; omit for the summary"`
@@ -51,8 +51,12 @@ func (s *Server) queryPosture(ctx context.Context, ident armo.Identity, in Query
 	if status != "" {
 		f["statusText"] = status
 	}
+	order, err := postureSort.orderBy(in.Sort)
+	if err != nil {
+		return QueryResult{}, err
+	}
 	req := armo.ListRequest{Path: "/posture/controls", PageNum: pageNum, PageSize: pageSize, InnerFilters: []map[string]any{f},
-		Extra: map[string]any{"orderBy": postureOrder}}
+		Extra: map[string]any{"orderBy": order}}
 	resp, err := s.Client.List(ctx, ident, req)
 	if err != nil {
 		return QueryResult{}, err

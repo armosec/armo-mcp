@@ -515,3 +515,28 @@ func TestUniqueValuesReturnsTheBackendError(t *testing.T) {
 		t.Fatal("want an error for 403")
 	}
 }
+
+// The backend applies orderBy only above one row, so a sorted one-row page is
+// read as the two-row page that holds it.
+func TestListSortedSingleRowReadsTwo(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &got)
+		_, _ = io.WriteString(w, `{"response":[{"n":4},{"n":5}],"total":{"value":9}}`)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, srv.Client())
+	resp, err := c.List(context.Background(), Identity{CustomerGUID: "g", APIKey: "k"},
+		ListRequest{Path: "/x", PageNum: 5, PageSize: 1, Extra: map[string]any{"orderBy": "a:desc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Row 5 (0-based) is the second row of the 2-row page 3 (1-based).
+	if got["pageSize"] != float64(2) || got["pageNum"] != float64(3) {
+		t.Errorf("body = %v", got)
+	}
+	if len(resp.Items) != 1 || string(resp.Items[0]) != `{"n":5}` || resp.Total != 9 {
+		t.Errorf("resp = %+v", resp)
+	}
+}

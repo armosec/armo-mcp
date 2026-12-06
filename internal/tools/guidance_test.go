@@ -10,8 +10,11 @@ import (
 )
 
 // maxToolsListBytes guards the size of tools/list: clients load every tool's
-// metadata into the model's context before the first question.
-const maxToolsListBytes = 24000
+// metadata into the model's context before the first question. It was 24,000
+// until the sort and filter parameters of SUB-10493 PR 3: 21 parameters whose
+// names and types alone take about 1 KB, after their descriptions were cut to a
+// few words and the rules they share moved to Instructions.
+const maxToolsListBytes = 25000
 
 func listTools(t *testing.T) *mcp.ListToolsResult {
 	t.Helper()

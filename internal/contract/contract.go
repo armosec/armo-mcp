@@ -40,6 +40,13 @@ var (
 	PostureStatus = Enum{Name: "status", Values: []string{"failed", "passed", "skipped", "error"}}
 	// IncidentStatus is status on /runtime/incidents: the triage state a user sets.
 	IncidentStatus = Enum{Name: "status", Values: []string{"Open", "Investigating", "Dismissed", "Resolved"}}
+	// InventoryStatus is status on /inventory/list: how far the runtime sensor got in
+	// learning the workload's behavior (its application profile).
+	InventoryStatus = Enum{Name: "status", Values: []string{"completed", "partial", "learning", "missing", "unavailable"}}
+	// RiskFactor is riskFactors on /inventory/list (armoapi-go armotypes.RiskFactor).
+	// The field is an array, where the ignorecase flag is a backend 500, so the
+	// exact text matters.
+	RiskFactor = Enum{Name: "risk_factor", Values: []string{"Internet facing", "External facing", "Privileged", "Secret access", "Data access", "Host access", "AI/LLM client", "AI/LLM service"}}
 )
 
 // Normalize returns in rewritten to the backend's exact text. Matching ignores

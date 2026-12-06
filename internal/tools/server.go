@@ -73,25 +73,25 @@ type QueryResult struct {
 // questions a tool answers; what applies to all tools lives in Instructions.
 func (s *Server) Register(m *mcp.Server) {
 	mcp.AddTool(m, readOnlyTool("query_vulnerabilities", "Query vulnerabilities (CVEs)",
-		"Answers: which CVEs affect my clusters, which are exploitable or loaded at runtime, which CVEs a workload has. One row per CVE finding. Filters: severity, cve, cluster, namespace, workload, kind, in_use, exploitable. For CVEs grouped per workload use query_workload_vulnerabilities."),
+		"Answers: which CVEs affect my clusters, which are exploitable or loaded at runtime, which CVEs a workload has. One row per CVE finding, worst first. For CVEs grouped per workload use query_workload_vulnerabilities."),
 		s.QueryVulnerabilities)
 	mcp.AddTool(m, readOnlyTool("query_workload_vulnerabilities", "Query vulnerabilities per workload",
 		"Answers: which workloads are most vulnerable, which workloads have CVE-X, what each workload's worst CVEs are. Default: one row per workload with CVE counts by severity and its 5 worst matching CVEs; all_cves gives one row per workload and CVE (large, so filter). Pages over workloads (default 10, max 25): keep paging until you cover total. With cve set, only workloads with that CVE are counted. in_use is account-wide, not per workload."),
 		s.QueryWorkloadVulnerabilities)
 	mcp.AddTool(m, readOnlyTool("query_posture", "Query Kubernetes posture",
-		"Answers: how my clusters score on a framework (NSA, MITRE, CIS...), which configuration controls fail and how many resources each affects. Latest scan of each cluster only, failed controls first. Filters: framework, status."),
+		"Answers: how my clusters score on a framework (NSA, MITRE, CIS...), which configuration controls fail and how many resources each affects. Latest scan of each cluster only, failed controls first."),
 		s.QueryPosture)
 	mcp.AddTool(m, readOnlyTool("query_incidents", "Query runtime incidents",
-		"Answers: what suspicious behavior the in-cluster sensor detected, which incidents are open and how severe they are. Newest first, from the last 7 days unless last or since/until is given. Filters: severity, status, cluster, namespace, time."),
+		"Answers: what suspicious behavior the in-cluster sensor detected, which incidents are open and how severe they are. Newest first, from the last 7 days unless last or since/until is given."),
 		s.QueryIncidents)
 	mcp.AddTool(m, readOnlyTool("query_images", "Query container images",
-		"Answers: which container images run in my clusters and how many CVEs of each severity each image has."),
+		"Answers: which container images run in my clusters, how many CVEs of each severity each image has, which images to fix first. Most critical CVEs first."),
 		s.QueryImages)
 	mcp.AddTool(m, readOnlyTool("query_risks", "Query security risks",
-		"Answers: what to fix first. Risks are ARMO's prioritized issues, combining CVEs, misconfigurations and exposure. Filter: severity."),
+		"Answers: what to fix first. Risks are ARMO's prioritized issues, combining CVEs, misconfigurations and exposure. Critical first."),
 		s.QueryRisks)
 	mcp.AddTool(m, readOnlyTool("list_inventory", "List assets",
-		"Answers: which workloads and cloud resources ARMO sees, by kind, cluster and namespace."),
+		"Answers: which workloads ARMO sees, which are internet facing or privileged, by kind, cluster and namespace."),
 		s.ListInventory)
 	mcp.AddTool(m, readOnlyTool("list_repositories", "List code repositories",
 		"Answers: which source repositories are connected to ARMO and how their IaC and repository posture scores."),
@@ -100,10 +100,10 @@ func (s *Server) Register(m *mcp.Server) {
 		"Answers: how an attacker could get from an exposed workload to sensitive assets, and which chains to break first. Slow per row: default 10, max 25 per page."),
 		s.QueryAttackChains)
 	mcp.AddTool(m, readOnlyTool("list_cloud_accounts", "List cloud accounts",
-		"Answers: which AWS, Azure and GCP accounts are connected and how their cloud posture scores. Filter: provider."),
+		"Answers: which AWS, Azure and GCP accounts are connected and how their cloud posture scores."),
 		s.ListCloudAccounts)
 	mcp.AddTool(m, readOnlyTool("query_cloud_posture", "Query cloud posture",
-		"Answers: which cloud controls fail, how severe they are and how many resources each affects, across the latest scan of every cloud account. Filters: severity, framework."),
+		"Answers: which cloud controls fail, how severe they are and how many resources each affects, across the latest scan of every cloud account."),
 		s.QueryCloudPosture)
 	mcp.AddTool(m, readOnlyTool("query_cloud_compliance", "Query cloud compliance",
 		"Answers: how each cloud account scores on each compliance framework (CIS, SOC 2, NIST...)."),

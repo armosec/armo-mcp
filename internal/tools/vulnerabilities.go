@@ -15,7 +15,7 @@ var vulnSummaryFields = []string{"name", "id", "severity", "severityScore", "exp
 
 type QueryVulnInput struct {
 	AccountInput
-	Severity string `json:"severity,omitempty" jsonschema:"filter by severity: Critical, High, Medium, Low, Negligible or Unknown, in any letter case; a comma-separated list matches any of them"`
+	Severity string `json:"severity,omitempty" jsonschema:"severity: Critical, High, Medium, Low, Negligible or Unknown"`
 	// Workload scope: with cluster/namespace/workload/kind set, the result is the CVEs of those workloads.
 	// Combine with list_inventory to build a workload x CVE list one workload at a time.
 	Cluster     string   `json:"cluster,omitempty" jsonschema:"only CVEs found in this cluster (name in any letter case)"`
@@ -25,6 +25,7 @@ type QueryVulnInput struct {
 	CVE         string   `json:"cve,omitempty" jsonschema:"only this CVE, for example CVE-2024-1234, in any letter case"`
 	InUse       *bool    `json:"in_use,omitempty" jsonschema:"true: only CVEs whose package is loaded at runtime in some workload of the account; false: only the rest. Account-wide, not per-workload: with a workload filter set, a CVE still counts as in use when another workload loads the same package version"`
 	Exploitable *bool    `json:"exploitable,omitempty" jsonschema:"true: only CVEs that are known exploited (CISA KEV) or highly likely to be (EPSS 0.10 or more); false: only the rest"`
+	Sort        string   `json:"sort,omitempty" jsonschema:"severity (worst first, then EPSS; default), epss or name"`
 	Page        int      `json:"page,omitempty" jsonschema:"1-based page (default 1)"`
 	PageSize    int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
 	Fields      []string `json:"fields,omitempty" jsonschema:"dotted field paths to return; omit for the summary"`
@@ -34,7 +35,11 @@ type QueryVulnInput struct {
 func (s *Server) queryVulnerabilities(ctx context.Context, ident armo.Identity, in QueryVulnInput) (QueryResult, error) {
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, s.Cfg.DefaultPageSize, s.Cfg.MaxPageSize)
 
-	req := armo.ListRequest{Path: "/vulnerability_v2/vulnerability/list", PageNum: pageNum, PageSize: pageSize}
+	order, err := vulnSort.orderBy(in.Sort)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	req := armo.ListRequest{Path: "/vulnerability_v2/vulnerability/list", PageNum: pageNum, PageSize: pageSize, Extra: map[string]any{"orderBy": order}}
 	f, err := vulnFilter(in)
 	if err != nil {
 		return QueryResult{}, err

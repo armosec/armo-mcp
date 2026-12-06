@@ -15,6 +15,7 @@ var cloudAccountsSummaryFields = []string{"accountName", "accountID", "cloudAcco
 type ListCloudAccountsInput struct {
 	AccountInput
 	Provider string   `json:"provider,omitempty" jsonschema:"filter by cloud provider: aws, azure or gcp, in any letter case"`
+	Sort     string   `json:"sort,omitempty" jsonschema:"failed (default), critical or name"`
 	Page     int      `json:"page,omitempty" jsonschema:"1-based page (default 1)"`
 	PageSize int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
 	Fields   []string `json:"fields,omitempty" jsonschema:"dotted field paths to return; omit for the summary"`
@@ -23,7 +24,11 @@ type ListCloudAccountsInput struct {
 
 func (s *Server) listCloudAccounts(ctx context.Context, ident armo.Identity, in ListCloudAccountsInput) (QueryResult, error) {
 	pageNum, pageSize := shape.ClampPage(in.Page, in.PageSize, s.Cfg.DefaultPageSize, s.Cfg.MaxPageSize)
-	req := armo.ListRequest{Path: "/cloudposture/accounts", PageNum: pageNum, PageSize: pageSize}
+	order, err := cloudAccountSort.orderBy(in.Sort)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	req := armo.ListRequest{Path: "/cloudposture/accounts", PageNum: pageNum, PageSize: pageSize, Extra: map[string]any{"orderBy": order}}
 	provider, err := contract.CloudProvider.Normalize(in.Provider)
 	if err != nil {
 		return QueryResult{}, err

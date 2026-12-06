@@ -39,6 +39,12 @@ With the env vars unset, the tests SKIP (green).
   a 7-day window holds only rows created in it, and a future window matches nothing.
 - `clusterName` and `workloadNamespace` taken from an incident row
   select that row when sent as stored.
+- The filters of `query_risks`, `query_images`, `query_attack_chains` and `list_inventory`
+  whose rows hold no stored value under the filter name (`filterApplies`) match rows for a
+  value in another letter case, and nothing for a name no account has. The last part
+  catches a filter key the backend ignores (inventory returns every row for one).
+- Every `orderBy` a tool can send (`sortChecks`, copied from `internal/tools/sort.go`) is
+  accepted and keeps the row count, within 5% for data that moves between calls.
 - Workload rows carry `severityStats` (distinct CVEs per severity), and the vulnerability list sorts worst first on `severityScore`. The per-workload summary depends on both.
 
 A check with no data to work on skips. Use an account that has CVE findings,
