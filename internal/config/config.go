@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,6 +32,11 @@ type Config struct {
 	OAuthClientID  string
 	MCPResourceURL string
 
+	// ConsoleURL is the ARMO console of this environment, for example
+	// https://cloud.armosec.io. Rows carry a console_url into it when set; unset
+	// means no links, rather than links into another environment's console.
+	ConsoleURL string
+
 	// InvalidSettings lists variables Load could not parse; main refuses to
 	// start on any, since a misread security flag must not fall back silently.
 	InvalidSettings []string
@@ -54,6 +61,7 @@ func Load() Config {
 		OAuthIssuer:     os.Getenv("ARMO_OAUTH_ISSUER"),
 		OAuthClientID:   os.Getenv("ARMO_OAUTH_CLIENT_ID"),
 		MCPResourceURL:  os.Getenv("ARMO_MCP_RESOURCE_URL"),
+		ConsoleURL:      consoleURL(os.Getenv("ARMO_CONSOLE_URL"), &invalid),
 	}
 	cfg.InvalidSettings = invalid
 	return cfg
@@ -95,4 +103,18 @@ func envDurationSeconds(key string, def time.Duration) time.Duration {
 		}
 	}
 	return def
+}
+
+// consoleURL accepts an absolute http or https URL with no query, and drops a
+// trailing slash so paths join cleanly. Anything else is an invalid setting.
+func consoleURL(v string, invalid *[]string) string {
+	if v == "" {
+		return ""
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		*invalid = append(*invalid, fmt.Sprintf("ARMO_CONSOLE_URL=%q is not an http(s) URL without a query, for example https://cloud.armosec.io", v))
+		return ""
+	}
+	return strings.TrimRight(v, "/")
 }

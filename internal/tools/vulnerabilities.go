@@ -10,8 +10,11 @@ import (
 )
 
 // The backend returns one row per CVE and package, so the package is part of
-// the summary: without it two rows of one CVE look the same.
-var vulnSummaryFields = []string{"name", "id", "severity", "severityScore", "exploitable", "isRelevant", "epssInfo.epss", "workloadsCount", "componentInfo.name", "componentInfo.version"}
+// the summary: without it two rows of one CVE look the same. fixVersions is the
+// package versions that fix the CVE (empty when none is known), and
+// cisaKevInfo.dateAdded is set only for CVEs in CISA's Known Exploited
+// Vulnerabilities catalog.
+var vulnSummaryFields = []string{"name", "id", "severity", "severityScore", "exploitable", "isRelevant", "epssInfo.epss", "workloadsCount", "componentInfo.name", "componentInfo.version", "componentInfo.fixVersions", "cisaKevInfo.dateAdded"}
 
 type QueryVulnInput struct {
 	AccountInput
@@ -51,7 +54,8 @@ func (s *Server) queryVulnerabilities(ctx context.Context, ident armo.Identity, 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, vulnSummaryFields, vulnNameChecks(in.Cluster, in.Namespace, in.Kind)...)
+	out, err := s.page(ctx, ident, req, resp, nil, len(req.InnerFilters) > 0, in.Fields, in.Full, vulnSummaryFields, vulnNameChecks(in.Cluster, in.Namespace, in.Kind)...)
+	return s.linked(out, err, resp.Items, ident.CustomerGUID, s.vulnLink)
 }
 
 // vulnFilter builds one innerFilters entry; the backend ANDs the keys of an entry.

@@ -45,7 +45,8 @@ func (s *Server) listInventory(ctx context.Context, ident armo.Identity, in List
 	if err != nil {
 		return QueryResult{}, err
 	}
-	return s.page(ctx, ident, req, resp, nil, len(f) > 0, in.Fields, in.Full, inventorySummaryFields, scopeNameChecks(in.Cluster, in.Namespace)...)
+	out, err := s.page(ctx, ident, req, resp, nil, len(f) > 0, in.Fields, in.Full, inventorySummaryFields, scopeNameChecks(in.Cluster, in.Namespace)...)
+	return s.linked(out, err, resp.Items, ident.CustomerGUID, s.workloadLink)
 }
 
 // inventoryFilter builds the filter of list_inventory. The backend ignores a

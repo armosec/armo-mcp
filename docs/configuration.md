@@ -16,6 +16,7 @@ All configuration is environment variables. Defaults in brackets.
 | `ARMO_RATE_LIMIT_BURST` | burst allowance [`30`] |
 | `ARMO_CACHE_TTL_SECONDS` | response cache lifetime [`30`] |
 | `ARMO_ENV` | environment name, used in logs and traces [`dev`] |
+| `ARMO_CONSOLE_URL` | the ARMO console of this environment, for example `https://cloud.armosec.io`; rows link into it ([console links](features/fix-info-and-console-links.md)). No default: unset means no links. Not an http(s) URL, or with a query: startup fails |
 | `JAEGER_AGENT_HOST` | tracing collector; empty disables tracing |
 | `JAEGER_AGENT_PORT` | tracing collector port [`6831`] |
 | `ARMO_OAUTH_ENABLED` | turn on the OAuth path [`false`] |

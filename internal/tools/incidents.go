@@ -95,6 +95,7 @@ func (s *Server) queryIncidents(ctx context.Context, ident armo.Identity, in Que
 		return QueryResult{}, err
 	}
 	out, err := s.page(ctx, ident, req, resp, nil, len(f) > 0, in.Fields, in.Full, incidentsSummaryFields)
+	out, err = s.linked(out, err, resp.Items, ident.CustomerGUID, s.incidentLink)
 	if err != nil {
 		return QueryResult{}, err
 	}

@@ -146,6 +146,9 @@ annotations for the client. The server also sends instructions that tell the ass
 which tool answers which question ([assistant guidance](docs/features/assistant-guidance.md)).
 Data tools page their results, let the assistant pick only the fields it needs, and take
 an optional `account`. Most list tools also take a `sort` ([sort keys](docs/features/filter-values.md#sort)).
+CVE rows show the fix versions and the CISA KEV date, and rows of incidents, CVEs, risks
+and workloads link to the ARMO console when `ARMO_CONSOLE_URL` is set
+([fix info and console links](docs/features/fix-info-and-console-links.md)).
 
 | Tool | Returns |
 |---|---|

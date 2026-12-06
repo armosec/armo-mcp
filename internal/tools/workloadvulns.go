@@ -31,7 +31,8 @@ const (
 )
 
 // workloadsCount is left out: it is the account-wide number of workloads with the CVE, misleading on a per-workload row.
-var workloadVulnFields = []string{"name", "id", "severity", "exploitable", "isRelevant", "epssInfo.epss"}
+// The package, its fix versions and the KEV date answer "how do I fix this CVE in this workload".
+var workloadVulnFields = []string{"name", "id", "severity", "exploitable", "isRelevant", "epssInfo.epss", "componentInfo.name", "componentInfo.version", "componentInfo.fixVersions", "cisaKevInfo.dateAdded"}
 
 type QueryWorkloadVulnInput struct {
 	AccountInput
@@ -267,6 +268,11 @@ func (s *Server) workloadCVEs(ctx context.Context, ident armo.Identity, in Query
 		row := map[string]any{"cluster": w.Cluster, "namespace": w.Namespace, "kind": w.Kind, "workload": w.Name}
 		for k, v := range it {
 			row[k] = v
+		}
+		if s.Cfg.ConsoleURL != "" {
+			if cve, _ := it["name"].(string); cve != "" {
+				row[consoleURLField] = s.cveLink(ident.CustomerGUID, cve, w.Cluster, w.Namespace, w.Name)
+			}
 		}
 		rows = append(rows, row)
 	}

@@ -29,6 +29,7 @@ Which tool for which question:
 - "What should I fix first?": query_risks, then query_attack_chains for exposed paths.
 - "Which CVEs matter?": query_vulnerabilities with exploitable=true and/or in_use=true, severity Critical or High.
 - "Which workloads have CVE-X?" or "CVEs per workload": query_workload_vulnerabilities with cve set.
+- "How do I fix CVE-X in workload Y?": query_workload_vulnerabilities with cve and workload; each CVE shows its package, fixVersions and, when CISA lists it as known exploited, cisaKevInfo.dateAdded.
 - "What happened at runtime?": query_incidents. It covers the last 7 days unless you pass last (for example 30d) or since/until.
 - "Are we compliant with framework X?": query_posture (Kubernetes) or query_cloud_compliance and query_cloud_posture (cloud).
 - "What do we run?": list_inventory, query_images. "Which workloads are internet facing?": list_inventory with risk_factor.
@@ -41,6 +42,7 @@ Working with results:
 - Omit "fields" for a compact summary. When the summary lacks what you need, ask for specific "fields" (dotted paths), or "full": true where the tool has it. query_workload_vulnerabilities has no "full": use all_cves or fields.
 - Filters: names (cluster, namespace, workload, framework, category, registry, kind) and enums (severity, status, provider, risk_factor) match in any letter case, except the cluster and namespace of query_incidents, which must match exactly; separate several values with commas. An invalid value fails with the list of valid values.
 - Sort: list tools that sort take one key from their sort parameter, worst or newest first by default; append :asc or :desc to change direction.
+- Links: rows of incidents, CVEs, risks and workloads carry console_url, which opens the item in the ARMO console; share it when the user wants to see or act on an item.
 - Accounts: tools use the account the user signed in to. If the user names another account, call list_accounts and pass its name or customerGUID as "account". Results carry the account they came from.
 
 Answer with what the data shows, cite counts, and say when a result was cut or filtered.`
