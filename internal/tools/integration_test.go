@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -70,7 +71,8 @@ func TestEndToEndQueryVulnerabilities(t *testing.T) {
 	if !ok {
 		t.Fatalf("structured content type = %T", res.StructuredContent)
 	}
-	if sc["total"].(float64) != 1 {
+	// go-sdk v1.9.0 decodes numbers in structured content as json.Number.
+	if fmt.Sprint(sc["total"]) != "1" {
 		t.Errorf("total = %v, want 1", sc["total"])
 	}
 }

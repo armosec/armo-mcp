@@ -141,8 +141,11 @@ Step-by-step notes for each client, including what has been tested end to end, a
 
 ## Tools
 
-All thirteen tools are read-only queries. Data tools page their results, let the assistant
-pick only the fields it needs, and take an optional `account`.
+All thirteen tools are read-only queries, and each carries a title and read-only
+annotations for the client. The server also sends instructions that tell the assistant
+which tool answers which question ([assistant guidance](docs/features/assistant-guidance.md)).
+Data tools page their results, let the assistant pick only the fields it needs, and take
+an optional `account`.
 
 | Tool | Returns |
 |---|---|

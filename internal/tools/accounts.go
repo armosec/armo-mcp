@@ -18,7 +18,7 @@ import (
 // AccountInput is embedded in every tool input that reads account data, so a
 // user who belongs to several ARMO accounts can pick one per call.
 type AccountInput struct {
-	Account string `json:"account,omitempty" jsonschema:"ARMO account to query: its customerGUID or exact name from list_accounts. Omit for the account you signed in to."`
+	Account string `json:"account,omitempty" jsonschema:"account name or customerGUID from list_accounts; omit for the signed-in account"`
 }
 
 func (a AccountInput) selectedAccount() string { return a.Account }
