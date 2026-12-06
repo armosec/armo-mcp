@@ -116,3 +116,14 @@ func vulnNameChecks(cluster, namespace, kind string) []nameCheck {
 		{Param: "kind", Value: kind, Hint: "kind takes a Kubernetes workload kind, for example Deployment, StatefulSet, DaemonSet, CronJob, Job or Pod"},
 	}
 }
+
+// scopeNameChecks are the cluster and namespace parameters of tools whose
+// backend route cannot list names for the MCP. They get a fixed hint saying
+// where the names are, instead of a list.
+func scopeNameChecks(cluster, namespace string) []nameCheck {
+	const hint = "cluster and namespace names are listed by list_inventory"
+	if cluster != "" {
+		return []nameCheck{{Param: "cluster", Value: cluster, Hint: hint}}
+	}
+	return []nameCheck{{Param: "namespace", Value: namespace, Hint: hint}}
+}

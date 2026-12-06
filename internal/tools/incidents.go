@@ -21,13 +21,14 @@ var incidentsSummaryFields = []string{"guid", "name", "descriptiveName", "incide
 
 type QueryIncidentsInput struct {
 	AccountInput
-	Severity  string   `json:"severity,omitempty" jsonschema:"filter by severity: Critical, High, Medium or Low, in any letter case; a comma-separated list matches any of them"`
-	Status    string   `json:"status,omitempty" jsonschema:"filter by triage status: Open, Investigating, Dismissed or Resolved, in any letter case; a comma-separated list matches any of them"`
-	Cluster   string   `json:"cluster,omitempty" jsonschema:"filter by cluster name, exactly as ARMO shows it (letter case matters here); a comma-separated list matches any of them"`
-	Namespace string   `json:"namespace,omitempty" jsonschema:"filter by workload namespace, exactly as ARMO shows it (letter case matters here); a comma-separated list matches any of them"`
+	Severity  string   `json:"severity,omitempty" jsonschema:"severity: Critical, High, Medium or Low"`
+	Status    string   `json:"status,omitempty" jsonschema:"triage status: Open, Investigating, Dismissed or Resolved"`
+	Cluster   string   `json:"cluster,omitempty" jsonschema:"filter by cluster name, exactly as ARMO shows it (letter case matters here)"`
+	Namespace string   `json:"namespace,omitempty" jsonschema:"filter by workload namespace, exactly as ARMO shows it (letter case matters here)"`
 	Last      string   `json:"last,omitempty" jsonschema:"incidents created in the last period: a number and h, d or w, for example 24h, 7d or 30d (at most 366d); default 7d"`
 	Since     string   `json:"since,omitempty" jsonschema:"incidents created at or after this date (2026-12-01) or RFC 3339 time; not with last"`
 	Until     string   `json:"until,omitempty" jsonschema:"incidents created at or before this date (the whole day) or RFC 3339 time; not with last"`
+	Sort      string   `json:"sort,omitempty" jsonschema:"created (newest first, default) or created:asc"`
 	Page      int      `json:"page,omitempty" jsonschema:"1-based page (default 1)"`
 	PageSize  int      `json:"page_size,omitempty" jsonschema:"items per page (default 25, max 100)"`
 	Fields    []string `json:"fields,omitempty" jsonschema:"dotted field paths to return; omit for the summary"`
@@ -43,8 +44,14 @@ func (s *Server) queryIncidents(ctx context.Context, ident armo.Identity, in Que
 	if err != nil {
 		return QueryResult{}, err
 	}
+	// The backend applies its own creationTimestamp:desc only when pageSize is more
+	// than 1; sending the order keeps it the same for every page size.
+	order, err := incidentSort.orderBy(in.Sort)
+	if err != nil {
+		return QueryResult{}, err
+	}
 	req := armo.ListRequest{Path: "/runtime/incidents", PageNum: pageNum, PageSize: pageSize,
-		Extra: map[string]any{"since": win.From.Format(time.RFC3339Nano), "until": win.To.Format(time.RFC3339Nano), "orderBy": incidentsOrder}}
+		Extra: map[string]any{"since": win.From.Format(time.RFC3339Nano), "until": win.To.Format(time.RFC3339Nano), "orderBy": order}}
 
 	// Verified against live cadashboardbe (2026-07-21): /runtime/incidents filters by the
 	// "incidentSeverity" field via innerFilters with capitalized values (Critical/High/Medium/Low).
@@ -97,11 +104,6 @@ func (s *Server) queryIncidents(ctx context.Context, ident armo.Identity, in Que
 	}
 	return out, nil
 }
-
-// incidentsOrder lists the newest incidents first. The backend applies
-// creationTimestamp:desc on its own only when pageSize is more than 1; sending it
-// keeps the order the same for every page size, and guid keeps paging stable.
-const incidentsOrder = "creationTimestamp:desc,guid:asc"
 
 // joinNotes joins the non-empty notes into one sentence list.
 func joinNotes(notes ...string) string {

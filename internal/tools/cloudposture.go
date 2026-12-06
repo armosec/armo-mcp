@@ -18,7 +18,7 @@ var cloudPostureSummaryFields = []string{"cloudControlName", "cloudControlID", "
 
 type QueryCloudPostureInput struct {
 	AccountInput
-	Severity   string   `json:"severity,omitempty" jsonschema:"filter by severity: critical, high, medium, low, info or none, in any letter case; a comma-separated list matches any of them"`
+	Severity   string   `json:"severity,omitempty" jsonschema:"severity: critical, high, medium, low, info or none"`
 	Framework  string   `json:"framework,omitempty" jsonschema:"filter by cloud compliance framework name (e.g. cis_1.4), in any letter case"`
 	ReportGUID string   `json:"report_guid,omitempty" jsonschema:"advanced: scan report GUID(s) to scope the controls to, comma-separated (from a cloud account's reportGUID). Omit to scope automatically to the latest scan of every cloud account."`
 	Page       int      `json:"page,omitempty" jsonschema:"1-based page (default 1)"`

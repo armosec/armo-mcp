@@ -145,21 +145,21 @@ All thirteen tools are read-only queries, and each carries a title and read-only
 annotations for the client. The server also sends instructions that tell the assistant
 which tool answers which question ([assistant guidance](docs/features/assistant-guidance.md)).
 Data tools page their results, let the assistant pick only the fields it needs, and take
-an optional `account`.
+an optional `account`. Most list tools also take a `sort` ([sort keys](docs/features/filter-values.md#sort)).
 
 | Tool | Returns |
 |---|---|
-| `query_vulnerabilities` | CVE findings, filtered by severity, CVE, in use, exploitable, cluster, namespace or workload |
+| `query_vulnerabilities` | CVE findings, worst first, filtered by severity, CVE, in use, exploitable, cluster, namespace or workload |
 | `query_workload_vulnerabilities` | per workload: CVE counts by severity and the worst CVEs, paged over workloads; every CVE on request |
-| `query_images` | container images with vulnerability counts |
+| `query_images` | container images with vulnerability counts, most critical first, by registry, cluster or namespace |
 | `query_posture` | Kubernetes posture controls, by framework and status, failed first |
 | `query_cloud_posture` | cloud misconfiguration findings (CSPM) |
-| `query_cloud_compliance` | cloud compliance framework scores |
-| `list_cloud_accounts` | connected cloud accounts and their posture |
+| `query_cloud_compliance` | cloud compliance framework scores, by framework |
+| `list_cloud_accounts` | connected cloud accounts and their posture, most failed resources first |
 | `query_incidents` | runtime incidents, by severity, status, cluster, namespace and time (last 7 days by default) |
-| `query_risks` | prioritized security risks |
-| `query_attack_chains` | attack paths toward sensitive assets |
-| `list_inventory` | workloads and cloud resources |
+| `query_risks` | prioritized security risks, Critical first, by severity, category, cluster or namespace |
+| `query_attack_chains` | attack paths toward sensitive assets, by cluster or namespace |
+| `list_inventory` | workloads and cloud resources, by kind, cluster, namespace, status, risk factor (for example Internet facing) or provider |
 | `list_repositories` | connected repositories and their IaC posture |
 | `list_accounts` | the ARMO accounts you can query |
 

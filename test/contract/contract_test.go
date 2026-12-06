@@ -122,6 +122,8 @@ var enumChecks = []enumCheck{
 	{name: "cloud account provider", path: "/cloudposture/accounts", field: "provider", enum: contract.CloudProvider, rowField: "provider"},
 	{name: "incident status", path: "/runtime/incidents", field: "status", enum: contract.IncidentStatus, rowField: "status"},
 	{name: "posture control status", path: "/posture/controls", field: "statusText", enum: contract.PostureStatus, rowField: "statusText", scope: postureLatestScope},
+	{name: "inventory status", path: "/inventory/list", field: "status", enum: contract.InventoryStatus, rowField: "status"},
+	{name: "inventory risk factor", path: "/inventory/list", field: "riskFactors", enum: contract.RiskFactor},
 	{name: "cloud control severity", path: "/cloudposture/controls", field: "severity", enum: contract.CloudSeverity, rowField: "severity", scope: cloudReportScope, wrongCaseMayFail: true},
 }
 
@@ -334,6 +336,13 @@ var nameChecks = []struct {
 	{path: "/vulnerability_v2/vulnerability/list", field: "namespace", key: "namespace"},
 	{path: "/posture/controls", field: "frameworkName", key: "frameworkName", scope: func(*testing.T, env) map[string]any { return map[string]any{"isLastScan": "1"} }},
 	{path: "/cloudposture/controls", field: "frameworkName", key: "frameworkName", scope: cloudReportScope},
+	{path: "/inventory/list", field: "cluster", key: "cluster"},
+	{path: "/inventory/list", field: "namespace", key: "namespace"},
+	{path: "/inventory/list", field: "kind", key: "kind"},
+	{path: "/inventory/list", field: "provider", key: "provider"},
+	{path: "/securityrisks/list", field: "category", key: "category"},
+	{path: "/vulnerability_v2/image/list", field: "registry", key: "registry"},
+	{path: "/cloudposture/frameworks", field: "frameworkName", key: "name"},
 }
 
 // contract.Name must match a stored name whatever its letter case, on every
@@ -655,6 +664,114 @@ func TestUniqueValuesListStoredNames(t *testing.T) {
 			}
 			if checked == 0 {
 				t.Skip("no row with a name to compare")
+			}
+		})
+	}
+}
+
+// filterApplies are filters whose rows do not hold the stored value under the
+// filter name (risks carry only counts, attack chains nest the namespace), so
+// the value is read from another list. Some backends ignore an unknown filter
+// key and return every row, so each check also sends a name no account has.
+var filterApplies = []struct {
+	path, respKey, field string
+	source, sourceKey    string
+}{
+	{path: "/securityrisks/list", field: "cluster", source: "/inventory/list", sourceKey: "cluster"},
+	{path: "/securityrisks/list", field: "namespace", source: "/inventory/list", sourceKey: "namespace"},
+	{path: "/vulnerability_v2/image/list", field: "cluster", source: "/inventory/list", sourceKey: "cluster"},
+	{path: "/vulnerability_v2/image/list", field: "namespace", source: "/inventory/list", sourceKey: "namespace"},
+	{path: "/attackchains", respKey: "attackChains", field: "clusterName", source: "/inventory/list", sourceKey: "cluster"},
+	{path: "/attackchains", respKey: "attackChains", field: "namespace", source: "/inventory/list", sourceKey: "namespace"},
+	{path: "/inventory/list", field: "status", source: "/inventory/list", sourceKey: "status"},
+}
+
+// TestToolFiltersApply: a stored value in another letter case, through
+// contract.Name, matches rows, and a name that does not exist matches none.
+func TestToolFiltersApply(t *testing.T) {
+	e := loadEnv(t)
+	for _, c := range filterApplies {
+		t.Run(c.path+" "+c.field, func(t *testing.T) {
+			count := func(f map[string]any) (int, error) {
+				resp, err := e.list(armo.ListRequest{Path: c.path, ResponseKey: c.respKey, PageSize: 1, InnerFilters: []map[string]any{f}})
+				if err != nil {
+					return 0, err
+				}
+				return resp.Total, nil
+			}
+			none, err := contract.Name(c.field, "zz-no-such-name-armo-mcp")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, err := count(map[string]any{c.field: none}); err != nil || n != 0 {
+				t.Fatalf("%s=<no such name>: %d rows, err %v: the backend ignores this filter key", c.field, n, err)
+			}
+			resp, err := e.list(armo.ListRequest{Path: c.source, PageSize: 50})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, raw := range resp.Items {
+				var row map[string]any
+				_ = json.Unmarshal(raw, &row)
+				stored, _ := row[c.sourceKey].(string)
+				if stored == "" || strings.ContainsAny(stored, ",|") {
+					continue
+				}
+				name, err := contract.Name(c.field, otherCase(stored))
+				if err != nil {
+					t.Fatal("contract.Name rejected a stored name")
+				}
+				n, err := count(map[string]any{c.field: name})
+				if err != nil {
+					t.Fatalf("%s in another letter case: %v", c.field, err)
+				}
+				if n > 0 {
+					return
+				}
+			}
+			t.Skip("no stored value with rows here in this account")
+		})
+	}
+}
+
+// sortChecks pairs each list endpoint with the sort parameter its tool sends.
+// The sort keys are copied from internal/tools/sort.go (an internal package of
+// another directory); keep them in step.
+var sortChecks = []struct {
+	path   string
+	orders []string
+	scope  map[string]any
+}{
+	{path: "/vulnerability_v2/vulnerability/list", orders: []string{"severityScore:desc,epssInfo.epss:desc,id:asc", "epssInfo.epss:desc,id:asc", "name:asc,id:asc"}},
+	{path: "/securityrisks/list", orders: []string{"severity:desc,affectedResourcesCount:desc,securityRiskID:asc", "affectedResourcesCount:desc,securityRiskID:asc", "lastUpdated:desc,securityRiskID:asc", "securityRiskName:asc,securityRiskID:asc"}},
+	{path: "/vulnerability_v2/image/list", orders: []string{"criticalCount:desc,highCount:desc,digest:asc", "highCount:desc,digest:asc", "workloadsCount:desc,digest:asc", "lastScanTime:desc,digest:asc", "repository:asc,digest:asc"}},
+	{path: "/inventory/list", orders: []string{"cluster:asc,namespace:asc,workloadName:asc", "namespace:asc,workloadName:asc,cluster:asc", "workloadName:asc,cluster:asc,namespace:asc", "kind:asc,cluster:asc,namespace:asc,workloadName:asc"}},
+	{path: "/posture/controls", scope: map[string]any{"isLastScan": "1"}, orders: []string{"failedResourcesCount:desc,id:asc", "baseScore:desc,id:asc", "complianceScore:asc,id:asc", "name:asc,id:asc"}},
+	{path: "/cloudposture/accounts", orders: []string{"failedResources:desc,cloudAccountGUID:asc", "criticalSeverityResources:desc,highSeverityResources:desc,cloudAccountGUID:asc", "accountName:asc,cloudAccountGUID:asc"}},
+}
+
+// TestSortOrdersAccepted: every order a tool can send is accepted and keeps the
+// row count. An unknown sort field is a 500 on some endpoints; on the
+// vulnerability list one (workloadsCount) returned zero rows.
+func TestSortOrdersAccepted(t *testing.T) {
+	e := loadEnv(t)
+	for _, c := range sortChecks {
+		t.Run(c.path, func(t *testing.T) {
+			all := e.total(t, c.path, c.scope)
+			if all == 0 {
+				t.Skipf("no rows on %s in this account", c.path)
+			}
+			for _, o := range c.orders {
+				resp, err := e.list(armo.ListRequest{Path: c.path, PageSize: 3, InnerFilters: scopeFilters(c.scope), Extra: map[string]any{"orderBy": o}})
+				if err != nil {
+					t.Errorf("orderBy %s: %v", o, err)
+					continue
+				}
+				// Live data moves between calls (inventory gains rows as workloads start),
+				// so allow a small drift; the failure this guards against is losing the rows.
+				if diff := resp.Total - all; resp.Total == 0 || diff*20 > all || -diff*20 > all {
+					t.Errorf("orderBy %s: %d rows, %d without it", o, resp.Total, all)
+				}
 			}
 		})
 	}

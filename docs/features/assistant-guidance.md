@@ -18,7 +18,7 @@ the model's context before the first question.
 
 | Where | What | Code |
 |---|---|---|
-| `initialize` result, `instructions` | The domain map, which tool for which question, how results relate (a workload name from `list_inventory` or `query_workload_vulnerabilities` feeds the `workload` filter of `query_vulnerabilities`), and how to read `total`, `note` and `fields`. | `tools.Instructions`, passed as `mcp.ServerOptions.Instructions` in `cmd/armo-mcp/main.go` (stdio and HTTP) |
+| `initialize` result, `instructions` | The domain map, which tool for which question, the filter and sort rules shared by every tool, how results relate (a workload name from `list_inventory` or `query_workload_vulnerabilities` feeds the `workload` filter of `query_vulnerabilities`), and how to read `total`, `note` and `fields`. | `tools.Instructions`, passed as `mcp.ServerOptions.Instructions` in `cmd/armo-mcp/main.go` (stdio and HTTP) |
 | Each tool, `title` and `annotations.title` | A short display name, for example "Query runtime incidents". Both fields are set: newer clients read `title`, older ones `annotations.title`. | `readOnlyTool` in `internal/tools/guidance.go` |
 | Each tool, `annotations` | `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Every tool only reads the caller's own ARMO data. | `toolAnnotations` |
 | Each tool, `description` | Starts with "Answers:" and the questions the tool answers, then what is specific to it (paging over workloads, slow rows). What applies to every tool lives in the instructions instead. | `Server.Register` in `internal/tools/server.go` |
@@ -34,7 +34,7 @@ instructions point at behavior, not at values.
 - `Instructions` is at most 4,000 characters (`maxInstructionsLen`); some clients cut longer text.
 - `Instructions` names every registered tool, so a new tool can't be added without a place in the map.
 - Every tool has a title, the four annotations above, and a description.
-- `tools/list` is at most 24,000 bytes (`maxToolsListBytes`), and no output schema carries descriptions.
+- `tools/list` is at most 25,000 bytes (`maxToolsListBytes`), and no output schema carries descriptions. It was 24,000 until the sort and filter parameters were added (21 parameters; their names and types alone take about 1 KB).
 
 ## Size of tools/list
 
@@ -43,7 +43,8 @@ Measured with the in-memory client, 13 tools.
 | | Bytes |
 |---|---|
 | Before (v0.1.5) | 27,119 |
-| After | 22,451 |
+| After PR 1 | 22,451 |
+| After sort and filters (PR 3) | 24,816 |
 
 Where the bytes went: the output schema, the same for all 13 tools, was 943 bytes per tool
 (12.3 KB in all). MCP has no way to share one schema across tools, so the descriptions were
