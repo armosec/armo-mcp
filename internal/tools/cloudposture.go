@@ -2,8 +2,6 @@ package tools
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 
@@ -106,13 +104,12 @@ func (s *Server) latestCloudReportGUIDs(ctx context.Context, ident armo.Identity
 	return guids, err
 }
 
-// cloudReportsKey keys the report scope by tenant and credential, like
+// cloudReportsKey keys the report scope by tenant and credential, through
 // cacheKey. Two users of one tenant may see different cloud accounts, and an
 // API key's GUID is only the caller's claim until the backend checks it, so a
 // scope fetched with one credential is never served to another.
 func cloudReportsKey(ident armo.Identity) string {
-	h := sha256.Sum256([]byte(ident.Bearer + "\x00" + ident.APIKey))
-	return ident.CustomerGUID + "|" + hex.EncodeToString(h[:])
+	return cacheKey(ident, "cloud_report_scope", nil)
 }
 
 func (s *Server) fetchCloudReportGUIDs(ctx context.Context, ident armo.Identity) ([]string, error) {
