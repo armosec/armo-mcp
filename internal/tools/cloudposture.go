@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 
@@ -84,23 +86,33 @@ func (s *Server) queryCloudPosture(ctx context.Context, ident armo.Identity, in 
 // until every account has been fetched (guarded by a hard cap on iterations in
 // case the backend ever misreports Total, to avoid looping forever).
 //
-// The result is cached per tenant (s.CloudReports): every page and every
-// filter of query_cloud_posture needs it, and it changes only with a new scan.
+// The result is cached per caller (s.CloudReports, keyed by cloudReportsKey):
+// every page and every filter of query_cloud_posture needs it, and it changes
+// only with a new scan.
 // Only a non-empty list is cached, so a tenant that connects its first cloud
 // account is not held back by this cache: an OAuth caller sees it on the next
 // call, an API-key caller once its result cache entry expires
 // (ARMO_CACHE_TTL_SECONDS).
 func (s *Server) latestCloudReportGUIDs(ctx context.Context, ident armo.Identity) ([]string, error) {
 	if s.CloudReports != nil {
-		if guids, ok := s.CloudReports.Get(ident.CustomerGUID); ok {
+		if guids, ok := s.CloudReports.Get(cloudReportsKey(ident)); ok {
 			return guids, nil
 		}
 	}
 	guids, err := s.fetchCloudReportGUIDs(ctx, ident)
 	if err == nil && len(guids) > 0 && s.CloudReports != nil {
-		s.CloudReports.Set(ident.CustomerGUID, guids)
+		s.CloudReports.Set(cloudReportsKey(ident), guids)
 	}
 	return guids, err
+}
+
+// cloudReportsKey keys the report scope by tenant and credential, like
+// cacheKey. Two users of one tenant may see different cloud accounts, and an
+// API key's GUID is only the caller's claim until the backend checks it, so a
+// scope fetched with one credential is never served to another.
+func cloudReportsKey(ident armo.Identity) string {
+	h := sha256.Sum256([]byte(ident.Bearer + "\x00" + ident.APIKey))
+	return ident.CustomerGUID + "|" + hex.EncodeToString(h[:])
 }
 
 func (s *Server) fetchCloudReportGUIDs(ctx context.Context, ident armo.Identity) ([]string, error) {

@@ -220,8 +220,9 @@ func TestQueryCloudPostureNoAccounts(t *testing.T) {
 	}
 }
 
-// TestQueryCloudPostureCachesReportScope checks that later calls of one tenant
-// reuse the report scope, other tenants and an empty scope do not.
+// TestQueryCloudPostureCachesReportScope checks that later calls of one caller
+// reuse the report scope; other tenants, other credentials and an empty scope
+// do not.
 func TestQueryCloudPostureCachesReportScope(t *testing.T) {
 	accountsHit := map[string]int{}
 	empty := true
@@ -242,19 +243,25 @@ func TestQueryCloudPostureCachesReportScope(t *testing.T) {
 	defer closeFn()
 	s.CloudReports = cache.New[[]string](time.Minute)
 	ctx := context.Background()
+	var callAs func(g, key string, in QueryCloudPostureInput)
 	call := func(g string, in QueryCloudPostureInput) {
 		t.Helper()
-		if _, err := s.queryCloudPosture(ctx, armo.Identity{CustomerGUID: g, APIKey: "k"}, in); err != nil {
+		callAs(g, "k", in)
+	}
+	callAs = func(g, key string, in QueryCloudPostureInput) {
+		t.Helper()
+		if _, err := s.queryCloudPosture(ctx, armo.Identity{CustomerGUID: g, APIKey: key}, in); err != nil {
 			t.Fatal(err)
 		}
 	}
 	call("g1", QueryCloudPostureInput{})
 	call("g1", QueryCloudPostureInput{Page: 2, Severity: "high"})
+	callAs("g1", "other-key", QueryCloudPostureInput{})
 	call("g2", QueryCloudPostureInput{})
 	call("none", QueryCloudPostureInput{})
 	empty = false
 	call("none", QueryCloudPostureInput{})
-	if accountsHit["g1"] != 1 || accountsHit["g2"] != 1 || accountsHit["none"] != 2 {
-		t.Errorf("accounts calls per tenant = %v, want g1:1 g2:1 none:2", accountsHit)
+	if accountsHit["g1"] != 2 || accountsHit["g2"] != 1 || accountsHit["none"] != 2 {
+		t.Errorf("accounts calls per tenant = %v, want g1:2 g2:1 none:2", accountsHit)
 	}
 }

@@ -171,9 +171,10 @@ an optional `account`. Most list tools also take a `sort` ([sort keys](docs/feat
   finding.
 - The server stores nothing about you. Query results sit in memory for at most 30
   seconds when you use an API key, and are not cached at all when you sign in with
-  OAuth, so revoking your session takes effect immediately. The one exception is the
-  IDs of each account's latest cloud scans, kept for two minutes to scope cloud posture
-  queries: they hold no findings, and every query still goes to ARMO with your sign-in.
+  OAuth, so revoking your session takes effect immediately. Two small exceptions: the
+  IDs of your cloud accounts' latest scans, kept for two minutes to scope cloud posture
+  queries, and your account names, kept for five minutes after OAuth sign-in. Neither
+  holds findings, and every query still goes to ARMO with your sign-in.
 - Sessions last about an hour, then your assistant asks you to sign in again.
 - Your questions go to your AI provider, as with any MCP server. ARMO only sees the
   tool calls the assistant makes.
