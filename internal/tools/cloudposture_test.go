@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/armosec/armo-mcp/internal/armo"
+	"github.com/armosec/armo-mcp/internal/cache"
 	"github.com/armosec/armo-mcp/internal/config"
 )
 
@@ -215,5 +217,51 @@ func TestQueryCloudPostureNoAccounts(t *testing.T) {
 	}
 	if out.Total != 0 || out.Count != 0 {
 		t.Errorf("out = %+v, want empty", out)
+	}
+}
+
+// TestQueryCloudPostureCachesReportScope checks that later calls of one caller
+// reuse the report scope; other tenants, other credentials and an empty scope
+// do not.
+func TestQueryCloudPostureCachesReportScope(t *testing.T) {
+	accountsHit := map[string]int{}
+	empty := true
+	s, closeFn := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/cloudposture/accounts"):
+			g := r.URL.Query().Get("customerGUID")
+			accountsHit[g]++
+			if g == "none" && empty {
+				_, _ = io.WriteString(w, `{"response":[],"total":{"value":0}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"response":[{"cloudAccountGUID":"a1","reportGUID":"r-`+g+`"}],"total":{"value":1}}`)
+		case strings.HasSuffix(r.URL.Path, "/cloudposture/controls"):
+			_, _ = io.WriteString(w, cloudControlsResp)
+		}
+	})
+	defer closeFn()
+	s.CloudReports = cache.New[[]string](time.Minute)
+	ctx := context.Background()
+	var callAs func(g, key string, in QueryCloudPostureInput)
+	call := func(g string, in QueryCloudPostureInput) {
+		t.Helper()
+		callAs(g, "k", in)
+	}
+	callAs = func(g, key string, in QueryCloudPostureInput) {
+		t.Helper()
+		if _, err := s.queryCloudPosture(ctx, armo.Identity{CustomerGUID: g, APIKey: key}, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call("g1", QueryCloudPostureInput{})
+	call("g1", QueryCloudPostureInput{Page: 2, Severity: "high"})
+	callAs("g1", "other-key", QueryCloudPostureInput{})
+	call("g2", QueryCloudPostureInput{})
+	call("none", QueryCloudPostureInput{})
+	empty = false
+	call("none", QueryCloudPostureInput{})
+	if accountsHit["g1"] != 2 || accountsHit["g2"] != 1 || accountsHit["none"] != 2 {
+		t.Errorf("accounts calls per tenant = %v, want g1:2 g2:1 none:2", accountsHit)
 	}
 }

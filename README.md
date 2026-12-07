@@ -174,7 +174,10 @@ and workloads link to the ARMO console when `ARMO_CONSOLE_URL` is set
   finding.
 - The server stores nothing about you. Query results sit in memory for at most 30
   seconds when you use an API key, and are not cached at all when you sign in with
-  OAuth, so revoking your session takes effect immediately.
+  OAuth, so revoking your session takes effect immediately. Two small exceptions: the
+  IDs of your cloud accounts' latest scans, kept for two minutes to scope cloud posture
+  queries, and your account names, kept for five minutes after OAuth sign-in. Neither
+  holds findings, and every query still goes to ARMO with your sign-in.
 - Sessions last about an hour, then your assistant asks you to sign in again.
 - Your questions go to your AI provider, as with any MCP server. ARMO only sees the
   tool calls the assistant makes.
