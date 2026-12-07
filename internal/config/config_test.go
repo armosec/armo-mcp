@@ -153,3 +153,34 @@ func TestUnsetOAuthEnabledIsNotRecorded(t *testing.T) {
 		t.Errorf("InvalidSettings = %v, want none when the variable is unset", cfg.InvalidSettings)
 	}
 }
+
+func TestConsoleURL(t *testing.T) {
+	cases := []struct {
+		in, want string
+		invalid  bool
+	}{
+		{"", "", false},
+		{"https://cloud.armosec.io", "https://cloud.armosec.io", false},
+		{"https://cloud-dev.armosec.io/", "https://cloud-dev.armosec.io", false},
+		{"http://localhost:4200", "http://localhost:4200", false},
+		{"cloud.armosec.io", "", true},
+		{"ftp://cloud.armosec.io", "", true},
+		{"https://cloud.armosec.io?account=x", "", true},
+		{"https://cloud.armosec.io?", "", true},
+		{"https://cloud.armosec.io#x", "", true},
+	}
+	for _, c := range cases {
+		t.Setenv("ARMO_CONSOLE_URL", c.in)
+		cfg := Load()
+		if cfg.ConsoleURL != c.want {
+			t.Errorf("%q: ConsoleURL = %q, want %q", c.in, cfg.ConsoleURL, c.want)
+		}
+		got := false
+		for _, s := range cfg.InvalidSettings {
+			got = got || strings.Contains(s, "ARMO_CONSOLE_URL")
+		}
+		if got != c.invalid {
+			t.Errorf("%q: invalid recorded = %v, want %v", c.in, got, c.invalid)
+		}
+	}
+}
